@@ -63,9 +63,8 @@ export default function FaqPage(): React.JSX.Element {
 
       <h2 id="install-help">What if my computer blocks the installer?</h2>
       <p>
-        The current Mac beta isn’t notarised and the Windows preview is unsigned. Check the{' '}
-        <a href="/docs#install">installation requirements</a> and download a fresh copy from{' '}
-        <a href="/#download">Total’s download section</a>. If you still see a warning, leave the file closed
+        The Mac beta isn’t notarised. macOS may say Total is damaged. The Windows x64 preview is unsigned. Check the{' '}
+        <a href="/docs#install">installation requirements</a>. If you see a warning, leave the file closed
         and email <a href="mailto:total@irminflow.com">total@irminflow.com</a> with your operating system,
         the Total version and the warning text. Please leave out any business records.
       </p>

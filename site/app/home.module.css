@@ -215,6 +215,8 @@
   color: #201802;
 }
 .download .installer:hover { border-color: currentColor; }
+.download a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.warning { font-size: 14px; color: var(--muted); text-underline-offset: 3px; }
 .help {
   display: flex;
   gap: 6px 16px;

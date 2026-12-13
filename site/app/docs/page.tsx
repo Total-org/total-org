@@ -22,12 +22,12 @@ export default function GettingStartedPage(): React.JSX.Element {
       </p>
       <h3>Windows preview</h3>
       <p>
-        On a 64-bit Windows PC, open the <code>Total-Setup</code> file ending in <code>.exe</code> and
+        On a Windows x64 PC, open the <code>Total-Setup</code> file ending in <code>.exe</code> and
         follow the installer. This preview has had limited testing on physical PCs.
       </p>
       <div className="callout warn">
         <p>
-          These beta builds aren’t signed with a developer certificate. If your computer blocks the app,
+          These builds lack a developer certificate. macOS may report that Total is damaged on first open. If your computer blocks the app,
           stop and <a href="/docs/faq#install-help">get installation help</a>.
         </p>
       </div>

@@ -65,7 +65,7 @@ body {
 
 @media (max-width: 560px) {
   .sitenav-row { flex-wrap: wrap; gap: 12px; justify-content: space-between; }
-  .sitenav-links { order: 1; width: 100%; }
+  .sitenav-links { margin-left: 0; flex-wrap: wrap; gap: 12px; }
   .docs-content { min-width: 0; overflow-wrap: anywhere; }
 }
 

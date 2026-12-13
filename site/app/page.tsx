@@ -35,14 +35,14 @@ function HeroShot(): React.JSX.Element {
 
 const installers = {
   mac: { label: 'macOS', detail: 'Apple silicon · macOS 13+ · .dmg' },
-  win: { label: 'Windows', detail: 'Preview · 64-bit · .exe' }
+  win: { label: 'Windows', detail: 'Preview · x64 · .exe' }
 } satisfies Record<Platform, { label: string; detail: string }>
 
-function Installer({ platform, available }: { platform: Platform; available: boolean }): React.JSX.Element {
+function Installer({ platform, url }: { platform: Platform; url: string | undefined }): React.JSX.Element {
   const { label, detail } = installers[platform]
-  if (!available) return <p className={s.unavailable}>{label} installer unavailable in this release</p>
+  if (!url) return <p className={s.unavailable}>{label} installer unavailable in this release</p>
   return (
-    <a className={s.installer} href={`/api/download?platform=${platform}`}>
+    <a className={s.installer} href={url}>
       <span>
         Download for {label}
         <small>{detail}</small>
@@ -97,15 +97,19 @@ export default async function Home(): Promise<React.JSX.Element> {
               Download Total
               {release && <span>v{release.version}{release.version.startsWith('0.') && ' · Free beta'}</span>}
             </h2>
+            <p className={s.warning}>
+              These builds are unsigned. Your computer may block Total or report it as damaged on first open.{' '}
+              <Link href="/docs/faq#install-help">What to do</Link>
+            </p>
             {release ? (
               <>
-                <Installer platform="mac" available={Boolean(release.assets.mac)} />
-                <Installer platform="win" available={Boolean(release.assets.win)} />
+                <Installer platform="mac" url={release.assets.mac?.publicUrl} />
+                <Installer platform="win" url={release.assets.win?.publicUrl} />
               </>
             ) : (
               <p className={s.unavailable}>
                 We couldn’t load the installers. On GitHub, choose the arm64 .dmg for Apple silicon or the Setup .exe
-                for Windows (preview).
+                for Windows x64 (preview).
               </p>
             )}
             <p className={s.help}>
