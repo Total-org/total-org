@@ -10,25 +10,27 @@ export default function GettingStartedPage(): React.JSX.Element {
       <h1 className="serif">Getting started</h1>
       <p className="sub">Download, open your first company, and post a voucher — in about five minutes.</p>
 
-      <h2>1. Download & first launch</h2>
+      <h2 id="install">1. Download and install Total</h2>
       <p>
-        Grab the build for your machine from the <a href="/">homepage</a> — macOS (Apple Silicon) or Windows (preview). Total
-        isn&rsquo;t code-signed yet, so on macOS Gatekeeper will say the app &ldquo;is damaged and can&rsquo;t be
-        opened&rdquo;. Right-click → Open does <b>not</b> get past this for the current build — instead:
+        <a href="/#download">Choose your installer</a>. The beta is free. You don’t need an account.
       </p>
-      <pre>
-        <code>{`# 1. Move Total.app into /Applications
-mv ~/Downloads/Total.app /Applications/
-
-# 2. Clear the quarantine flag Gatekeeper set on download
-xattr -cr /Applications/Total.app
-
-# 3. Now it opens normally — double-click, or:
-open /Applications/Total.app`}</code>
-      </pre>
-      <p className="muted">
-        You only need to do this once per downloaded version — later launches (and auto-updates) open normally.
+      <h3>Mac with Apple silicon</h3>
+      <p>
+        Requires macOS 13 or later. Under Apple menu → About This Mac, look for an Apple chip.
+        Intel Macs aren’t supported. Open the downloaded <code>.dmg</code>, drag Total to Applications,
+        then open Total from there.
       </p>
+      <h3>Windows preview</h3>
+      <p>
+        On a 64-bit Windows PC, open the <code>Total-Setup</code> file ending in <code>.exe</code> and
+        follow the installer. This preview has had limited testing on physical PCs.
+      </p>
+      <div className="callout warn">
+        <p>
+          These beta builds aren’t signed with a developer certificate. If your computer blocks the app,
+          stop and <a href="/docs/faq#install-help">get installation help</a>.
+        </p>
+      </div>
 
       <h2>2. Create your company</h2>
       <p>The first screen you&rsquo;ll see is company creation. It asks for:</p>

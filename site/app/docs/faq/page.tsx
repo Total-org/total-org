@@ -61,24 +61,13 @@ export default function FaqPage(): React.JSX.Element {
         the update check want a connection, and without one the rest of the app keeps working.
       </p>
 
-      <h2>macOS says the app is damaged and can&rsquo;t be opened — now what?</h2>
+      <h2 id="install-help">What if my computer blocks the installer?</h2>
       <p>
-        Total&rsquo;s builds aren&rsquo;t code-signed yet, so Gatekeeper quarantines the download and shows that
-        message. Right-click → Open does <b>not</b> get past it for this build. The fix:
-      </p>
-      <pre>
-        <code>{`# 1. Move Total.app into /Applications (drag it, or:)
-mv ~/Downloads/Total.app /Applications/
-
-# 2. Clear the quarantine flag
-xattr -cr /Applications/Total.app
-
-# 3. Open normally — double-click, or:
-open /Applications/Total.app`}</code>
-      </pre>
-      <p className="muted">
-        You only need to do this once per download. Full details in{' '}
-        <a href="/docs">Getting started</a>.
+        The current Mac beta isn’t notarised and the Windows preview is unsigned. Check the{' '}
+        <a href="/docs#install">installation requirements</a> and download a fresh copy from{' '}
+        <a href="/#download">Total’s download section</a>. If you still see a warning, leave the file closed
+        and email <a href="mailto:total@irminflow.com">total@irminflow.com</a> with your operating system,
+        the Total version and the warning text. Please leave out any business records.
       </p>
     </>
   )

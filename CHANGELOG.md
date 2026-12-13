@@ -20,6 +20,10 @@ Things to know about the version numbers:
 
 ## [Unreleased]
 
+**Website downloads** ([#298](https://github.com/Total-org/total-org/pull/298)). Choose the Apple silicon Mac
+installer or the Windows preview on the home page. The version check and downloads work again when
+GitHub refuses the site’s optional token.
+
 ## [0.12.7] - 2026-11-19
 
 **The balance sheet says how much of its profit line is earlier years** ([#294](https://github.com/Total-org/total-org/pull/294),

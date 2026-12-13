@@ -1,7 +1,6 @@
 import Image, { getImageProps } from 'next/image'
 import Link from 'next/link'
-import { IBM_Plex_Sans_Devanagari } from 'next/font/google'
-import { latestRelease, RELEASES_PAGE, GITHUB_REPO } from '@/lib/release'
+import { latestRelease, RELEASES_PAGE, GITHUB_REPO, type Platform } from '@/lib/release'
 import { waitlistEnabled } from '@/lib/waitlistStore'
 import WaitlistForm from '@/components/WaitlistForm'
 import ModeSwitch from '@/components/ModeSwitch'
@@ -13,8 +12,6 @@ import accountantLight from '@/public/shots/accountant-light.png'
 import taxesLight from '@/public/shots/taxes-light.png'
 import gstr1Light from '@/public/shots/gstr1-light.png'
 import s from './home.module.css'
-
-const devanagari = IBM_Plex_Sans_Devanagari({ subsets: ['devanagari'], weight: ['500'], preload: false, display: 'swap' })
 
 const GITHUB = `https://github.com/${GITHUB_REPO}`
 
@@ -33,6 +30,28 @@ function HeroShot(): React.JSX.Element {
         alt="Total's Home screen in simple mode: Sale, Purchase, Money in and Money out buttons above today's cash and bank, who owes you, what you owe suppliers and the GST to pay"
       />
     </picture>
+  )
+}
+
+const installers = {
+  mac: { label: 'macOS', detail: 'Apple silicon · macOS 13+ · .dmg' },
+  win: { label: 'Windows', detail: 'Preview · 64-bit · .exe' }
+} satisfies Record<Platform, { label: string; detail: string }>
+
+function Installer({ platform, available }: { platform: Platform; available: boolean }): React.JSX.Element {
+  const { label, detail } = installers[platform]
+  if (!available) return <p className={s.unavailable}>{label} installer unavailable in this release</p>
+  return (
+    <a className={s.installer} href={`/api/download?platform=${platform}`}>
+      <span>
+        Download for {label}
+        <small>{detail}</small>
+      </span>
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+        strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+      </svg>
+    </a>
   )
 }
 
@@ -58,36 +77,42 @@ export default async function Home(): Promise<React.JSX.Element> {
             <Link href="/changelog">Changelog</Link>
             <a href={GITHUB}>GitHub</a>
           </nav>
-          <a href="#waitlist" className={s.navCta}>
-            {enabled ? 'Join the waitlist' : 'Hear about 1.0'}
+          <a href="#download" className={s.navCta}>
+            Download Total
           </a>
         </div>
       </header>
 
       <main id="main">
         <section className={s.hero} aria-labelledby="hero-title">
-          <h1 id="hero-title" className={s.headline}>
-            Your accounts, <span className={s.line}>on your own computer.</span>
-          </h1>
-          <div className={s.heroText}>
-            <p className={`${s.hindi} ${devanagari.className}`} lang="hi">
-              आपका हिसाब, आपके कंप्यूटर पर।
-            </p>
+          <div>
+            <h1 id="hero-title" className={s.headline}>Offline accounting for Indian businesses.</h1>
             <p className={s.lede}>
-              Total is accounting software for Indian shops and the CAs who look after them: bills, GST returns, stock
-              and the bank, in plain words or the full accountant view. It works without the internet, and your books
-              stay in a folder on your computer.
+              Make GST bills, track stock and see who owes you money. Record purchases and payments once, then prepare
+              reports and GST returns from the same books.
             </p>
           </div>
-          <div className={s.heroForm} id="waitlist">
-            <h2 className={s.formTitle}>Hear when 1.0 is ready</h2>
-            <WaitlistForm id="hero" enabled={enabled} releasesUrl={releasesUrl} />
-            <p className={s.tryNow}>
-              Want to try it now? Download the current build for{' '}
-              <a href="/api/download?platform=mac">macOS</a> or <a href="/api/download?platform=win">Windows</a> (preview)
-              {release ? `, version ${release.version}` : ''}, or see <a href={releasesUrl}>every release on GitHub</a>.
+          <section className={s.download} id="download" aria-labelledby="download-title">
+            <h2 id="download-title" className={s.downloadTitle}>
+              Download Total
+              {release && <span>v{release.version}{release.version.startsWith('0.') && ' · Free beta'}</span>}
+            </h2>
+            {release ? (
+              <>
+                <Installer platform="mac" available={Boolean(release.assets.mac)} />
+                <Installer platform="win" available={Boolean(release.assets.win)} />
+              </>
+            ) : (
+              <p className={s.unavailable}>
+                We couldn’t load the installers. On GitHub, choose the arm64 .dmg for Apple silicon or the Setup .exe
+                for Windows (preview).
+              </p>
+            )}
+            <p className={s.help}>
+              <Link href="/docs#install">Installation guide</Link>
+              <a href={releasesUrl}>Release on GitHub</a>
             </p>
-          </div>
+          </section>
         </section>
 
         <figure className={s.heroShot}>
@@ -95,8 +120,7 @@ export default async function Home(): Promise<React.JSX.Element> {
             <HeroShot />
           </div>
           <figcaption className={s.caption}>
-            Home in simple mode, on the sample business that comes with the app. Every figure has a “Why?” that says
-            where it came from.
+            Simple mode with the sample business. Choose “Why?” to see where a figure comes from.
           </figcaption>
         </figure>
 
@@ -104,7 +128,7 @@ export default async function Home(): Promise<React.JSX.Element> {
           <h2 id="modes-title" className={s.h2}>
             Plain words for the shop. The full books for your CA.
           </h2>
-          <p className={s.sub}>Both look at the same books. Switch any screen with one click.</p>
+          <p className={s.sub}>Switch views without entering anything twice.</p>
           <ModeSwitch
             panels={[
               {
@@ -145,7 +169,7 @@ export default async function Home(): Promise<React.JSX.Element> {
                       payroll, with an audit trail on every change.
                     </p>
                     <ul className={s.list}>
-                      <li>Every report is worked out from the entries, so nothing drifts</li>
+                      <li>Trace a report total back to the entries behind it</li>
                       <li>Roles and sign-in for the people who share a computer</li>
                       <li>Export to Excel, and a pack of reports to hand your CA</li>
                     </ul>
@@ -177,13 +201,12 @@ export default async function Home(): Promise<React.JSX.Element> {
           <dl className={s.facts}>
             <div>
               <dt>Works offline</dt>
-              <dd>Bills, returns and reports are all worked out on your computer. A power cut or a bad connection stops nothing.</dd>
+              <dd>Make bills and check your reports even when the internet is down.</dd>
             </div>
             <div>
-              <dt>Nothing leaves unless you say so</dt>
+              <dt>Optional online tools</dt>
               <dd>
-                The AI helper and live e-invoice filing are off until you turn them on and add your own keys. Updates
-                download only when you click.
+                The AI helper needs your own key. Total checks for updates automatically unless you turn that off.
               </dd>
             </div>
             <div>
@@ -226,8 +249,7 @@ export default async function Home(): Promise<React.JSX.Element> {
               <b>GSTR-2B check:</b> import the portal’s file and see which supplier bills are missing or differ.
             </li>
             <li>
-              <b>e-Invoice and e-way bill</b> files for the government tools. Live filing with your own NIC login is
-              built in but still being tested.
+              <b>e-Invoice and e-way bill</b> files to use with the government tools.
             </li>
             <li>
               <b>Monthly or quarterly filers</b>, composition and unregistered businesses: the bills print the way your
@@ -245,7 +267,7 @@ export default async function Home(): Promise<React.JSX.Element> {
               Screens, help, reminders and printed bills, including the amount in words. Ask a question the way you would
               say it, like “kitna udhaar hai?”, and Total answers from your books.
             </p>
-            <p className={s.small}>The Hindi and Hinglish words are new. If something reads wrong, tell us.</p>
+            <p className={s.small}>Hindi and Hinglish are in beta. Tell us if something reads wrong.</p>
           </div>
           <figure className={s.langShot}>
             <Image
@@ -280,17 +302,18 @@ export default async function Home(): Promise<React.JSX.Element> {
           </div>
         </section>
 
-        <section className={s.closing} aria-labelledby="closing-title">
-          <h2 id="closing-title" className={s.closingTitle}>
-            Be the first to hear about 1.0.
-          </h2>
-          <WaitlistForm id="closing" enabled={enabled} releasesUrl={releasesUrl} tone="inverse" />
-        </section>
+        {enabled && (
+          <section id="waitlist" className={s.closing} aria-labelledby="closing-title">
+            <h2 id="closing-title" className={s.closingTitle}>Hear when 1.0 is ready.</h2>
+            <WaitlistForm id="closing" enabled={enabled} releasesUrl={releasesUrl} tone="inverse" />
+          </section>
+        )}
       </main>
 
       <footer className={s.footer}>
         <span>Total: offline accounting for Indian businesses.</span>
         <span className={s.footerLinks}>
+          <a href="#download">Download Total</a>
           <Link href="/docs">Docs</Link>
           <Link href="/compare">Compare</Link>
           <Link href="/changelog">Changelog</Link>
