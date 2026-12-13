@@ -14,7 +14,8 @@ import { fullCounterpart, openHandoff } from '../lib/handoff'
 import { screenApplies, screenDef } from '../lib/screens'
 import type { IntentDraft } from '../lib/simplePost'
 import { create } from 'zustand'
-import type { AssistAnswer, AssistFigure } from '@shared/assist'
+import { toMonthLabel } from '@shared/dates'
+import type { AssistAnswer, AssistFigure, YearReview } from '@shared/assist'
 import type { Language } from '@shared/i18n'
 import type { GstRegistrationFacts } from '@shared/gst/registration'
 import { api } from '../lib/client'
@@ -115,9 +116,12 @@ function Sentence({ text, figures, onOpen }: { text: string; figures: AssistFigu
  *  entry its voucher, Features its Settings tab, TDS / TCS their screens, else the simple screen's
  *  full counterpart ("Accountant view") when the company can use it (never GST returns for a
  *  business that was never GST-registered), else Home. A simple screen is never opened in the accountant shell. */
-export function fullPlace(s: Screen, reg: GstRegistrationFacts | null | undefined): Screen {
+export function fullPlace(s: Screen, reg: GstRegistrationFacts | null | undefined, review?: YearReview): Screen {
   const p = s as Screen & { billId?: number; entryId?: number; withholding?: 'tds' | 'tcs' }
   if ((s.name === 'simple-sales' || s.name === 'simple-purchases') && p.billId) return { name: 'voucher-entry', voucherId: p.billId }
+  if (review && (s.name === 'simple-sales' || s.name === 'simple-purchases')) {
+    return { name: 'registers', tab: s.name === 'simple-sales' ? 'sales' : 'purchase', from: review.from, to: review.to } // i18n-technical: register screen and tabs
+  }
   if (s.name === 'simple-money' && p.entryId) return { name: 'voucher-entry', voucherId: p.entryId }
   if (s.name === 'simple-features') return SETTINGS_FEATURES
   if (s.name === 'simple-taxes' && p.withholding) return { name: p.withholding }
@@ -134,10 +138,46 @@ const APPROVALS = { name: 'simple-approvals' } as const // i18n-technical
 const APPROVALS_FULL = { name: 'ai-queue' } as const // i18n-technical
 const INFO = 'info' as const // i18n-technical
 
+const COLUMN = 'col' // i18n-technical: HTML header scope
+const ROW = 'row' // i18n-technical: HTML header scope
+const SHORT_MONTH = 'short' // i18n-technical: date format
+
+function MonthlyCounts({ review }: { review: YearReview }): React.JSX.Element {
+  const t = useT()
+  const [lang] = useLanguage()
+  return (
+    <div className="mt-3 overflow-x-auto">
+      <table className="w-full text-right text-hint tabular-nums">
+        <caption className="sr-only">{t('assist.year.caption')}</caption>
+        <thead className="text-muted">
+          <tr>
+            <th scope={COLUMN} className="py-1 text-left">{t('assist.year.month')}</th>
+            <th scope={COLUMN} className="pl-2">{t('assist.year.sales')}</th>
+            <th scope={COLUMN} className="pl-2">{t('assist.year.purchases')}</th>
+            {review.hasBank && <th scope={COLUMN} className="pl-2">{t('assist.year.rows')}</th>}
+            {review.hasBank && <th scope={COLUMN} className="pl-2">{t('assist.year.open')}</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {review.months.map(m => (
+            <tr key={m.month} className="border-t border-line">
+              <th scope={ROW} className="whitespace-nowrap py-1.5 text-left font-medium">{toMonthLabel(m.month, SHORT_MONTH, lang)} {m.month.slice(0, 4)}</th>
+              <td className={m.sales ? undefined : 'font-bold'}>{m.sales}</td>
+              <td className={m.purchases ? undefined : 'font-bold'}>{m.purchases}</td>
+              {review.hasBank && <td className={m.statementRows ? undefined : 'font-bold'}>{m.statementRows}</td>}
+              {review.hasBank && <td className={m.openRows ? 'font-bold text-danger' : undefined}>{m.openRows}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 function AnswerView({ turn, onAsk, onOpen, onEntry, onPlan, busy }: {
   turn: Turn
   onAsk: (text: string, picks?: Turn['picks']) => void
-  onOpen: (s: Screen) => void
+  onOpen: (s: Screen, review?: YearReview) => void
   onEntry: (turn: Turn) => void
   onPlan: (turn: Turn) => void
   busy: boolean
@@ -165,6 +205,7 @@ function AnswerView({ turn, onAsk, onOpen, onEntry, onPlan, busy }: {
               <Sentence key={i} text={s} figures={a.figures} onOpen={onOpen} />
             ))}
           </div>
+          {a.review && <MonthlyCounts review={a.review} />}
           {a.choice && (
             <div className="mt-2 flex flex-wrap gap-2" data-testid="ask-choice">
               {a.choice.options.map((o) => (
@@ -194,7 +235,7 @@ function AnswerView({ turn, onAsk, onOpen, onEntry, onPlan, busy }: {
               {a.links.map((l, i) => {
                 const to = askScreen(l.target)
                 return to ? (
-                  <Button key={i} size="sm" variant="ghost" data-testid="ask-link" onClick={() => onOpen(to)}>
+                  <Button key={i} size="sm" variant="ghost" data-testid="ask-link" onClick={() => onOpen(to, a.review)}>
                     {l.label} →
                   </Button>
                 ) : null
@@ -257,7 +298,7 @@ const FLOW_LABEL = {
   'simple-buy': 'assist.place.recordPurchase'
 } as const
 
-const EXAMPLES = ['assist.suggest.owed', 'assist.suggest.profitHinglish', 'assist.suggest.cash', 'assist.suggest.entry'] as const
+const EXAMPLES = ['assist.suggest.yearReview', 'assist.suggest.owed', 'assist.suggest.profitHinglish', 'assist.suggest.cash', 'assist.suggest.entry'] as const
 
 /**
  * The drawer. `aiReady` = the owner turned the AI assistant on with a key: a question Total
@@ -310,10 +351,10 @@ export function AskTotalDrawer({ onClose, width, onResize, aiReady, onEscalate, 
   const accountant = useMode() === 'accountant'
   const queryClient = useQueryClient()
   const info = useSession((st) => st.info)
-  const place = useCallback((s: Screen): Screen => (accountant ? fullPlace(s, info) : s), [accountant, info])
+  const place = useCallback((s: Screen, review?: YearReview): Screen => (accountant ? fullPlace(s, info, review) : s), [accountant, info])
   const open = useCallback(
-    (s: Screen) => {
-      nav.go(place(s))
+    (s: Screen, review?: YearReview) => {
+      nav.go(place(s, review))
     },
     [nav, place]
   )

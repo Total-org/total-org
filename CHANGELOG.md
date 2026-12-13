@@ -20,6 +20,11 @@ Things to know about the version numbers:
 
 ## [Unreleased]
 
+**Check the last 12 months for gaps** ([#301](https://github.com/Total-org/total-org/pull/301)).
+In either view, open Ask Total to compare monthly sales bills, purchase bills and imported
+bank rows. See how many bank rows still need matching. This works offline and changes no entries.
+The optional AI helper can also request these counts.
+
 ## [0.12.7] - 2026-11-19
 
 **The balance sheet says how much of its profit line is earlier years** ([#294](https://github.com/Total-org/total-org/pull/294),

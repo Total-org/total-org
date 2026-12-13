@@ -31,6 +31,11 @@ Total, backups, imports, exports) works with the network unplugged.
   `EventSource` or `sendBeacon`, or imports the OpenAI SDK; inside main only `src/main/ai/provider.ts`
   may import it.
 - **Ask Total** (`src/main/assist/`) is deterministic code: no model, no key, no network.
+  Its 12-month gap check runs locally. If you separately ask the connected AI helper to review
+  a year, the `review_year` tool returns the date range, whether the books have a bank account or
+  statement activity, and monthly counts of bills, imported rows and rows to match. The tool
+  omits names, descriptions, references and amounts. Other tools and your chat messages can
+  share more information as described below.
 - **The help panel** (`src/renderer/src/help/`) is bundled into the app at build time. Help links to
   the GST portal and CBIC open in your browser only on click, and only for an allow-listed address
   (`help:openLink` in `src/main/ipc.ts`).
