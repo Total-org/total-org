@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { listReleases } from '@/lib/release'
+import { GITHUB_REPO, listReleases } from '@/lib/release'
 import { renderNotes } from '@/lib/notes'
 import SiteNav from '@/components/SiteNav'
 
@@ -21,10 +21,13 @@ export default async function ChangelogPage(): Promise<React.JSX.Element> {
       <div className="wrap">
         <section>
           <h1 className="serif">Changelog</h1>
-          <p className="sub">Every published release, straight from GitHub — nothing rewritten after the fact.</p>
+          <p className="sub">Recent public releases from GitHub.</p>
 
           {releases.length === 0 ? (
-            <p className="notes">Release notes will appear here once published.</p>
+            <p className="notes">
+              We couldn’t load the notes.
+              <a href={`https://github.com/${GITHUB_REPO}/releases`}>Read the releases on GitHub</a>
+            </p>
           ) : (
             <div className="notes">
               {releases.map((r) => (

@@ -29,28 +29,18 @@ files; you file the returns on gst.gov.in.
 
 ## Install (testers)
 
-Releases are on GitHub: <https://github.com/Total-org/total-org/releases>. The macOS builds are for Apple
-Silicon (`Total-<version>-arm64.dmg`, plus a ZIP). Open the DMG and drag Total to Applications.
-Builds are not code-signed yet, so macOS says the app "is damaged and can't be opened". Right-click,
-Open does **not** get past this for the current build (see the site's Getting started page). Clear the
-quarantine flag once per downloaded version:
+[Choose a download](https://irminflow.com/#download) or see the [public releases](https://github.com/Total-org/total-org/releases).
+On macOS 13 or later with Apple silicon, open `Total-<version>-arm64.dmg` and drag Total to Applications.
+The beta has no Apple Developer ID signature or notarisation. macOS may report that Total is damaged.
+If your computer blocks Total, leave it closed and [get installation help](https://irminflow.com/docs/faq#install-help).
 
-```bash
-xattr -cr /Applications/Total.app
-open /Applications/Total.app
-```
-
-**From a DMG you built yourself** (a tester build that is not a release): see "Build from source"
-below, then open `dist/Total-<version>-arm64.dmg`, drag Total to Applications, and run the `xattr`
-line. The version in the file name is the one in `package.json`, so a test build looks like the last
-release until the version is bumped.
+A DMG you build yourself uses the version in `package.json`, so a test build may look like the last release.
 
 Back up before you open an existing company in a newer build. Database updates run on first open and
 there is no downgrade; restore the backup instead. Details: [CHANGELOG.md](CHANGELOG.md).
 
-**Windows (preview)** — tested by CI on every change, little real-PC use yet: run `Total-Setup-<version>.exe` from the release (installs for you only, no
-administrator password). It is not code-signed yet, so Windows may show "Windows protected your PC":
-choose **More info → Run anyway**. Your books live in `Documents\total`. What is verified on Windows
+**Windows x64 (preview)** — tested by CI on every change, little real-PC use yet: run `Total-Setup-<version>.exe` from the release (installs for you only, no
+administrator password). This preview is unsigned. If Windows blocks it, use the same installation help link. Your books live in `Documents\total`. What is verified on Windows
 and what differs: [docs/windows.md](docs/windows.md).
 
 ## Build from source
