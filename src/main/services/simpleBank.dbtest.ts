@@ -11,10 +11,11 @@ import type { DB } from '../db/connection'
 import type { CompanyInfo } from '@shared/domain'
 import { bankSentence, type BankAcceptItem, type BankView } from '@shared/simple/bank'
 import { createLedger } from './masters'
-import { getVoucher, IN_BOOKS, setLockDate } from './vouchers'
+import { createToolRegistry } from '../ai/tools'
+import { deleteVoucher, getVoucher, IN_BOOKS, setLockDate } from './vouchers'
 import { partyAllocation } from './analysis'
 import { brs } from './banking'
-import { commitStatement, statementWorkspace, undoLastImport, unmatchLine } from './bankImport'
+import { setLineIgnored, commitStatement, statementWorkspace, undoLastImport, unmatchLine } from './bankImport'
 import { postIntent } from './simplePost'
 import { acceptLines, bankSetup, bankView } from './simpleBank'
 import { gstr3b } from './gst'
@@ -360,5 +361,43 @@ describe('GST bills on bank lines (Money out’s purchase, a regular registratio
     expect(plain.failed).toEqual([])
     expect(plain.done[0]!.voucherIds).toHaveLength(1)
     expect(getVoucher(db, plain.done[0]!.voucherIds[0]!)!.lines.map((l) => [l.ledgerId, l.drCr, l.amount])).toEqual([[ids.office, 'dr', 45_000], [ids.bank, 'cr', 45_000]])
+  })
+})
+
+describe('review_year through the viewer tool', () => {
+  const review = (today: string, company = INFO, args = '{}') =>
+    createToolRegistry().run('review_year', args, {
+      db, company, role: 'viewer', userName: null, threadId: null, messageId: null,
+      today, period: { from: '2025-04-01', to: '2026-03-31' }, canSeeProfit: false
+    })
+
+  it('excludes the current month and dates before opening, even for a partial first month', async () => {
+    statement(ROWS)
+    const r = await review('2025-08-31', { ...INFO, booksBeginDate: '2025-07-06' })
+    expect(r).toMatchObject({ ok: true, data: {
+      from: '2025-07-06', to: '2025-07-31', hasBank: true,
+      months: [{ month: '2025-07', sales: 0, purchases: 0, statementRows: 0, openRows: 0 }]
+    } })
+    expect(await review('2025-04-30')).toMatchObject({ ok: true, data: { months: [] } })
+    expect(await review(TODAY, INFO, '{"bankId":1}')).toMatchObject({ ok: false })
+  })
+
+  it('counts only live matches, ignores skipped rows, and returns no names, amounts or bank references', async () => {
+    statement(ROWS)
+    const v = await view()
+    const kumar = lineOf(v, 'KUMAR')
+    const accepted = accept([{ lineId: kumar.id, choice: { kind: 'existing' } }])
+    setLineIgnored(db, ids.bank, lineOf(v, 'ATM').id, true)
+    const run = () => review('2026-08-03')
+    const r = await run()
+    if (!r.ok) throw new Error(r.error)
+    expect(r.data).toMatchObject({ from: '2025-08-01', to: '2026-07-31',
+      months: expect.arrayContaining([{ month: '2025-08', sales: 2, purchases: 0, statementRows: 6, openRows: 4 }]) })
+    expect(r.data).toHaveProperty('months.length', 12)
+    expect(JSON.stringify(r)).not.toMatch(/KUMAR|HDFC|UTR998877|RAMESH|100000/i)
+    const matched = accepted.done[0]?.voucherIds[0]
+    if (!matched) throw new Error('Expected a confirmed match')
+    deleteVoucher(db, matched)
+    expect(await run()).toMatchObject({ data: { months: expect.arrayContaining([expect.objectContaining({ month: '2025-08', openRows: 5 })]) } })
   })
 })

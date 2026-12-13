@@ -47,6 +47,7 @@ export interface AssistEntrySlots {
 }
 
 export type AssistIntent =
+  | { kind: 'yearReview' }
   | { kind: 'owed'; side: 'receivable' | 'payable'; party?: string }
   | { kind: 'gst' }
   /** `about` (audit 2 #4): what the question narrows the figure to ("diesel", "office chair") —
@@ -127,7 +128,23 @@ export interface AssistEntryOffer {
   canDraft: boolean
 }
 
+export interface ReviewMonth {
+  month: string
+  sales: number
+  purchases: number
+  statementRows: number
+  openRows: number
+}
+
+export interface YearReview {
+  from: string
+  to: string
+  hasBank: boolean
+  months: ReviewMonth[]
+}
+
 export interface AssistAnswer {
+  review?: YearReview
   intent: AssistIntentKind
   /** Always 'total': the deterministic assistant answered (the panel says "Total answered this
    *  itself"); model answers come through the AI panel's own events. */

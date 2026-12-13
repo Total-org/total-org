@@ -20,6 +20,11 @@ Things to know about the version numbers:
 
 ## [Unreleased]
 
+**Check the last 12 months for gaps** ([#301](https://github.com/Total-org/total-org/pull/301)).
+In either view, open Ask Total to compare monthly sales bills, purchase bills and imported
+bank rows. See how many bank rows still need matching. This works offline and changes no entries.
+The optional AI helper can also request these counts.
+
 **AI bookkeeper on Home** ([#299](https://github.com/Total-org/total-org/pull/299)). Both views bring
 AI setup, questions, bills, bank statements, month-end checks and review together. A bill that needs
 your attention stays visible even if there’s nothing ready to approve. Opening these tools does not
