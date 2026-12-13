@@ -24,6 +24,7 @@ import { saveVoucher } from './services/vouchers'
 import { getFeatures, setFeatures } from './services/config'
 import { ensureTdsPayableLedger } from './services/tds'
 import { simpleTaxes } from './services/simpleTaxes'
+import { createSampleShop } from './services/sampleShop'
 import { companyExportsDir } from './paths'
 
 const handlers = new Map<string, (event: unknown, payload: unknown) => Promise<{ ok: boolean; data?: unknown; error?: string; code?: string; field?: string }>>()
@@ -213,12 +214,16 @@ describe('simple:taxes — regular (WP 9.9)', () => {
 
 describe('simple:taxes — a quarterly filer prepares the quarter (WP 9.9 deferred)', () => {
   it('the quarterly bundle is the three monthly exports, byte for byte; GSTR-9 snapshots and audit rows as monthly; monthly output unchanged', async () => {
-    const { slug } = await ok<{ slug: string }>('company:createDemo', { mode: 'simple' })
+    // The rolling demo covers only three months. In December that can mean October to
+    // today, with no completed quarter. Give this shop all of July through September.
+    const today = '2025-10-14'
+    const { slug } = createSampleShop('2025-09-30')
     await ok('company:open', { slug })
     await ok('gstProfile:set', { filing: 'quarterly' })
-    const x = await ok<Regular>('simple:taxes', { today: TODAY })
-    const q = x.periods.find((p) => !p.soFar)!
-    expect(q.quarterly).toBe(true)
+    const x = await ok<Regular>('simple:taxes', { today })
+    const q = x.periods.find((p) => !p.soFar)
+    if (!q) throw new Error('Expected the completed July to September quarter')
+    expect(q).toMatchObject({ quarterly: true, period: '2025-09', from: '2025-07-01', to: '2025-09-30' })
     const first = `${addMonths(q.period, -2)}-01`
     const months = [0, 1, 2].map((i) => addMonths(q.period, i - 2))
     const monthArgs = months.map((m) => ({ from: `${m}-01`, to: monthEndOf(m), period: gstPeriodOf(`${m}-01`) }))
@@ -250,7 +255,7 @@ describe('simple:taxes — a quarterly filer prepares the quarter (WP 9.9 deferr
     const gstReturns = async (): Promise<string> => (await ok<{ checks: { key: string; summary: string }[] }>('assist:close', { period: q.period })).checks.find((c) => c.key === 'gst_returns')!.summary
     expect(await gstReturns()).toContain('GSTR-1 (quarter) and GSTR-3B (quarter) not prepared')
     await ok('gst:exportGstr1', monthArgs[2])
-    expect((await ok<Regular>('simple:taxes', { period: q.period, today: TODAY })).prepared.gstr1).toBeNull()
+    expect((await ok<Regular>('simple:taxes', { period: q.period, today })).prepared.gstr1).toBeNull()
     expect(await gstReturns()).toContain('GSTR-1 (quarter) and GSTR-3B (quarter) not prepared')
     const a1 = exportsRows()
     expect(a1).toBe(a0 + 1)
@@ -266,7 +271,7 @@ describe('simple:taxes — a quarterly filer prepares the quarter (WP 9.9 deferr
     const quarterSnaps = monthArgs.map((m) => [snap('gstr1', m.period), snap('gstr3b', m.period)])
     expect(quarterSnaps.every(([g1, g3]) => g1 !== undefined && g3 !== undefined)).toBe(true)
     // Prepared once all three months are.
-    const after = await ok<Regular>('simple:taxes', { period: q.period, today: TODAY })
+    const after = await ok<Regular>('simple:taxes', { period: q.period, today })
     expect(after.prepared.gstr1).not.toBeNull()
     expect(after.prepared.gstr3b).not.toBeNull()
     const bundle1 = b1.files.map((f) => readFileSync(f, 'utf8'))
