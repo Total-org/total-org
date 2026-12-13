@@ -154,9 +154,8 @@ These are the toggles in Settings, AI. Details and limits:
   File names are never sent (`bill.pdf`).
 - Nothing in the capture flow is sent until you confirm a cost estimate.
 
-**What the assistant cannot do.** It reads and drafts. It never saves to your books: a draft opens
-in the normal voucher editor and is saved only when you press Save, so roles, lock dates and credit
-holds still apply (`ai_drafts`, `ai/drafting/`). Its "memory" holds no GSTINs, PANs, bank numbers,
+**What the assistant cannot do.** It reads and drafts. It never saves to your books: a person approves a proposal in the queue or saves it
+in the normal editor. Roles, lock dates and credit holds still apply (`ai_drafts`, `ai/drafting/`). Its "memory" holds no GSTINs, PANs, bank numbers,
 phone numbers or e-mails.
 
 **What is recorded locally.** Settings, AI shows an outbound log (`ai_outbound_log`): when, how

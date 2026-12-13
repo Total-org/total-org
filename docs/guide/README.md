@@ -81,7 +81,14 @@ and the steps. Some tax rules in Total are not yet checked by a chartered accoun
 
 ## 7. The AI helper (optional, off by default)
 
-Total works fully without AI. If you want, **Settings → AI helper** connects an AI service you pay
+On Home, **AI bookkeeper** has a **Set up AI** button for people allowed to change AI settings.
+With AI ready, **Ask AI** opens the conversation. **Read bills** opens the inbox for photos and PDFs.
+**Bank statements** opens the bank screen. Use **Month-end checks** to find missing or unmatched items.
+The full app opens for bill reading and month-end checks. **Review work** or the approval count opens
+the list. A bill needing answers stays there even if nothing is ready to approve. Your sign-in controls
+which buttons you see. Opening a tool does not send a document.
+
+You can still use Ask Total and keep books offline. If you want, **Settings → AI helper** connects an AI service you pay
 for separately (OpenAI, Gemini, a local model…). Nothing is sent until you turn it on; GSTIN, PAN
 and account numbers are hidden before anything leaves (a setting, on by default — except a photo or
 PDF of a bill you ask it to read, which goes as it is); nothing it suggests is saved until you

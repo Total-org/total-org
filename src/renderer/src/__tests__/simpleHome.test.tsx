@@ -6,6 +6,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useExplain } from '../lib/explain'
+import { useAssistantPanel } from '../components/ai/AssistantPanel'
 import { SimpleHome } from '../simple/SimpleHome'
 import { HOME_TASKS } from '../simple/homeTasks'
 import { useNav, useSession } from '../state/stores'
@@ -75,10 +77,40 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  useExplain.setState({ ready: false, handler: null })
+  useAssistantPanel.getState().setOpen(false)
   act(() => useSession.setState({ user: null }))
 })
 
 describe('simple Home (WP 8.6)', () => {
+  it('opens setup without sending anything, then offers bill capture and a direct conversation once ready', async () => {
+    renderHome(home())
+    expect(screen.queryByTestId('bookkeeper-bills')).toBeNull()
+    fireEvent.click(screen.getByTestId('bookkeeper-setup'))
+    await waitFor(() => expect(lastScreen()).toEqual({ name: 'simple-ai' }))
+    act(() => useExplain.setState({ ready: true, handler: vi.fn() }))
+    expect(screen.queryByTestId('bookkeeper-setup')).toBeNull()
+    fireEvent.click(screen.getByTestId('bookkeeper-bills'))
+    await waitFor(() => expect(lastScreen()).toEqual({ name: 'capture' }))
+    fireEvent.click(screen.getByTestId('bookkeeper-bank'))
+    await waitFor(() => expect(lastScreen()).toEqual({ name: 'simple-bank' }))
+    fireEvent.click(screen.getByTestId('bookkeeper-checks'))
+    await waitFor(() => expect(lastScreen()).toEqual({ name: 'checks', tab: 'close' }))
+    fireEvent.click(screen.getByTestId('bookkeeper-chat'))
+    expect(useAssistantPanel.getState()).toMatchObject({ open: true, simpleView: 'ai', tab: 'ask', pending: null })
+    expect(invoke.mock.calls.some(([ch]) => ch === 'ai:send' || ch === 'capture:process')).toBe(false)
+  })
+
+  it('a viewer may ask questions but cannot set up AI or import bills', () => {
+    act(() => useSession.setState({ user: { id: 2, name: 'Vee', role: 'viewer' } }))
+    renderHome(home())
+    expect(screen.queryByTestId('bookkeeper-setup')).toBeNull()
+    act(() => useExplain.setState({ ready: true, handler: vi.fn() }))
+    expect(screen.getByTestId('bookkeeper-chat')).toBeTruthy()
+    expect(screen.queryByTestId('bookkeeper-bank')).toBeNull()
+    expect(screen.queryByTestId('bookkeeper-bills')).toBeNull()
+  })
+
   it('renders every tile from one simple:home call, with money.ts amounts', async () => {
     renderHome(home())
     await screen.findByTestId('simple-tile-receivables')

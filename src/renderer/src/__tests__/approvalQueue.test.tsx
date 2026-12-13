@@ -12,6 +12,7 @@ import { translator } from '@shared/i18n'
 import '@shared/i18n/all'
 import { useNav, useSession } from '../state/stores'
 import { ApprovalQueue, proposalSentence } from '../simple/queue/ApprovalQueue'
+import { BookkeeperHome } from '../components/ai/BookkeeperHome'
 import { ApprovalQueueScreen } from '../screens/ApprovalQueue'
 
 const invoke = vi.fn()
@@ -58,6 +59,17 @@ afterEach(() => {
   cleanup()
   invoke.mockReset()
   localStorage.clear()
+})
+
+it('Home keeps a flagged bill reachable with AI off and no one-click approvals', async () => {
+  list = { proposals: [BILL], waiting: 0, plans: [] }
+  useNav.setState({ stack: [{ name: 'gateway' }] })
+  renderUi(<BookkeeperHome simple />)
+  const open = await screen.findByTestId('simple-home-approvals')
+  expect(open.textContent).toBe('Review work')
+  fireEvent.click(open)
+  await waitFor(() => expect(useNav.getState().stack.at(-1)).toEqual({ name: 'simple-approvals' }))
+  expect(calls('ai:queue:approve')).toEqual([])
 })
 
 describe('approval queue — simple mode', () => {

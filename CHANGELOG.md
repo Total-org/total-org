@@ -20,6 +20,11 @@ Things to know about the version numbers:
 
 ## [Unreleased]
 
+**AI bookkeeper on Home** ([#299](https://github.com/Total-org/total-org/pull/299)). Both views bring
+AI setup, questions, bills, bank statements, month-end checks and review together. A bill that needs
+your attention stays visible even if there’s nothing ready to approve. Opening these tools does not
+send a document or post an entry.
+
 ## [0.12.7] - 2026-11-19
 
 **The balance sheet says how much of its profit line is earlier years** ([#294](https://github.com/Total-org/total-org/pull/294),
