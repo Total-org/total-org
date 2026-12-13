@@ -16,12 +16,11 @@ const ROWS: { particular: string; total: string; tally: string }[] = [
   { particular: 'Inventory & manufacturing', total: 'BOM, batches & expiry, godowns, FIFO / weighted avg, price levels', tally: 'Deeper inventory tooling' },
   { particular: 'Bank reconciliation', total: '✓ + BRS, rules, cheque printing', tally: '✓' },
   { particular: 'Cash flow & ratio reports', total: '✓', tally: '✓' },
-  { particular: 'Cost centres & budgets', total: '✓', tally: '✓' },
-  { particular: 'Agent access (Claude/Codex entries via validated inbox)', total: '✓', tally: '✗' },
+  { particular: 'Cost centres', total: '✓', tally: '✓' },
   { particular: 'Multi-user', total: 'Local users + roles (one machine)', tally: '✓ (network)' },
   { particular: 'Audit trail', total: '✓', tally: '✓' },
   { particular: '⌘K command search', total: '✓', tally: '✗' },
-  { particular: 'Updates', total: 'Auto-updates itself', tally: 'Manual' },
+  { particular: 'Updates', total: 'Checks for updates and asks before downloading', tally: 'Manual' },
   { particular: 'Track record', total: 'Beta', tally: '30+ years in the market' }
 ]
 
@@ -56,10 +55,9 @@ export default function ComparePage(): React.JSX.Element {
           </div>
 
           <p className="sub compare-note">
-            Total is a young, single-developer offline app built for macOS — it does the everyday books, GST returns and
-            payroll well, but it is still a beta with one person behind it and no multi-user support. If your business
-            needs multiple simultaneous users, deeper inventory, or the statutory breadth of a 30-year-old product
-            today, buy Tally.
+            Total is in beta for Macs with Apple silicon. Windows is available as a preview. Several people can
+            have separate roles on the same computer. They can’t work in the same books from different computers
+            at the same time.
           </p>
         </section>
       </div>

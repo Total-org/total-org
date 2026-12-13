@@ -10,8 +10,8 @@ export const RELEASES_PAGE = `https://github.com/${GITHUB_REPO}/releases/latest`
 
 const TOKEN = process.env.GITHUB_TOKEN
 
-export function githubHeaders(accept = 'application/vnd.github+json', token: string | undefined = TOKEN): Record<string, string> {
-  const headers: Record<string, string> = { Accept: accept, 'X-GitHub-Api-Version': '2022-11-28' }
+function githubHeaders(accept: string | undefined, token: string | undefined): Record<string, string> {
+  const headers: Record<string, string> = { Accept: accept ?? 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
   if (token) headers.Authorization = `Bearer ${token}`
   return headers
 }
@@ -42,8 +42,6 @@ export async function githubFetch(url: string, init: FetchInit = {}, accept?: st
 export type Platform = 'mac' | 'win'
 
 interface AssetRef {
-  id: number
-  /** Direct asset URL — only downloadable without auth when the repo is public. */
   publicUrl: string
 }
 
@@ -53,7 +51,7 @@ export interface ReleaseInfo {
   assets: Partial<Record<Platform, AssetRef>>
 }
 
-/** Latest release, or null when the repo has no releases yet / token is missing on a private repo. */
+/** Latest published release, or null if GitHub has none or the lookup failed. */
 export async function latestRelease(): Promise<ReleaseInfo | null> {
   try {
     const res = await githubFetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, { next: { revalidate: 300 } })
@@ -61,17 +59,20 @@ export async function latestRelease(): Promise<ReleaseInfo | null> {
     const data = (await res.json()) as {
       tag_name?: string
       html_url?: string
-      assets?: { id: number; name: string; browser_download_url: string }[]
+      draft?: boolean
+      prerelease?: boolean
+      assets?: { name: string; browser_download_url: string }[]
     }
-    if (!data.tag_name) return null
-    const find = (suffix: string): AssetRef | undefined => {
-      const asset = data.assets?.find((a) => a.name.endsWith(suffix))
-      return asset ? { id: asset.id, publicUrl: asset.browser_download_url } : undefined
+    if (!data.tag_name || data.draft || data.prerelease) return null
+    const version = data.tag_name.replace(/^v/, '')
+    const find = (name: string): AssetRef | undefined => {
+      const asset = data.assets?.find((a) => a.name === name)
+      return asset?.browser_download_url ? { publicUrl: asset.browser_download_url } : undefined
     }
     return {
-      version: data.tag_name.replace(/^v/, ''),
+      version,
       htmlUrl: data.html_url ?? RELEASES_PAGE,
-      assets: { mac: find('.dmg'), win: find('.exe') }
+      assets: { mac: find(`Total-${version}-arm64.dmg`), win: find(`Total-Setup-${version}.exe`) }
     }
   } catch {
     return null
@@ -109,23 +110,4 @@ export async function listReleases(): Promise<ReleaseNote[]> {
   } catch {
     return []
   }
-}
-
-/**
- * A URL the browser can actually download from. For a private repo, asking the API
- * for the asset as octet-stream returns a redirect to a short-lived unauthenticated
- * URL — we hand that to the visitor.
- */
-export async function resolveDownloadUrl(release: ReleaseInfo, platform: Platform): Promise<string> {
-  const asset = release.assets[platform]
-  if (!asset) return release.htmlUrl
-  if (!TOKEN) return asset.publicUrl
-  try {
-    const res = await githubFetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/assets/${asset.id}`, { redirect: 'manual', cache: 'no-store' }, 'application/octet-stream')
-    const location = res.headers.get('location')
-    if (location) return location
-  } catch {
-    // fall through
-  }
-  return asset.publicUrl
 }

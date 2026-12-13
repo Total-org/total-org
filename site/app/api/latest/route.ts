@@ -2,8 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { latestRelease } from '@/lib/release'
 
 /**
- * Version feed for the app's update check (the repo is private, so installed
- * apps ask the site instead of GitHub). Returns 204 when nothing is released.
+ * Installed apps expect 204 when there is no version to offer.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const release = await latestRelease()

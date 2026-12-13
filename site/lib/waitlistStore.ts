@@ -2,7 +2,7 @@
  * Waitlist storage: an Upstash Redis database (Vercel Marketplace) spoken to over its REST API
  * with plain fetch — no SDK. It is OFF until the owner adds the store: the Marketplace
  * integration sets KV_REST_API_URL + KV_REST_API_TOKEN (or UPSTASH_REDIS_REST_URL / _TOKEN when
- * connected directly). Without them the page shows "opens soon" and nothing is sent anywhere.
+ * connected directly). Without them the page omits the form and nothing is sent anywhere.
  *
  * Keys: `waitlist` (hash: e-mail → {"at": ISO time}; HSETNX, so a second sign-up of the same
  * address changes nothing) and `waitlist:rl:<window>:<salted ip hash>` / `waitlist:rl:<window>:all` (counters,

@@ -1,9 +1,9 @@
 import { redirect } from 'next/navigation'
 import type { NextRequest } from 'next/server'
-import { latestRelease, resolveDownloadUrl, RELEASES_PAGE, type Platform } from '@/lib/release'
+import { latestRelease, RELEASES_PAGE, type Platform } from '@/lib/release'
 
 /**
- * /api/download → the latest installer (private-repo assets served via short-lived URLs).
+ * /api/download → the public installer, or the release page if the file is missing.
  * Platform comes from ?platform=mac|win, else from the browser's User-Agent (default mac).
  */
 export async function GET(request: NextRequest): Promise<never> {
@@ -16,5 +16,5 @@ export async function GET(request: NextRequest): Promise<never> {
       : (request.headers.get('user-agent') ?? '').includes('Windows')
         ? 'win'
         : 'mac'
-  redirect(await resolveDownloadUrl(release, platform))
+  redirect(release.assets[platform]?.publicUrl ?? release.htmlUrl)
 }

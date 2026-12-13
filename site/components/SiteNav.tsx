@@ -16,8 +16,8 @@ export default function SiteNav(): React.JSX.Element {
           <Link href="/compare">Compare</Link>
           <Link href="/changelog">Changelog</Link>
         </span>
-        <a className="btn small" href="/api/download">
-          Download
+        <a className="btn small" href="/#download">
+          Download Total
         </a>
       </div>
     </nav>

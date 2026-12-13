@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     'Accounting for Indian shops and their CAs: bills, GST returns (GSTR-1, GSTR-3B, e-invoice), stock and bank, in plain words or the full accountant view. Works offline; your books stay on your computer. In English, Hindi and Hinglish.',
   openGraph: {
     title: 'Total — your accounts, on your own computer',
-    description: 'Bills, GST returns, stock and bank for Indian shops and their CAs. Works offline; free while in beta. Join the 1.0 waitlist.',
+    description: 'Bills, GST returns, stock and bank for Indian shops and their CAs. Download the free beta for macOS or try the Windows preview.',
     type: 'website',
     siteName: 'Total'
   },

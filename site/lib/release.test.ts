@@ -28,7 +28,7 @@ test('a good token, or no token, asks once', async () => {
   assert.equal((await githubFetch('https://api.github.com/x', {}, undefined, 'good', ok.impl)).status, 200)
   assert.deepEqual(ok.calls.map((c) => c.auth), ['Bearer good'])
   const none = fake([404])
-  assert.equal((await githubFetch('https://api.github.com/x', {}, undefined, undefined, none.impl)).status, 404)
+  assert.equal((await githubFetch('https://api.github.com/x', {}, undefined, '', none.impl)).status, 404)
   assert.deepEqual(none.calls.map((c) => c.auth), [undefined])
 })
 
@@ -49,4 +49,42 @@ test('a token refused once is not sent again; one refused where the public looku
   await githubFetch('https://api.github.com/none', {}, undefined, 'kept', missing.impl)
   await githubFetch('https://api.github.com/x', {}, undefined, 'kept', missing.impl)
   assert.deepEqual(missing.calls.map((c) => c.auth), ['Bearer kept', undefined, 'Bearer kept'])
+})
+
+test('a configured server token stays out of the public retry and subsequent lookups', async () => {
+  const original = process.env.GITHUB_TOKEN
+  try {
+    process.env.GITHUB_TOKEN = 'refused-server-token'
+    // Load the module as on Vercel, with a token already in the environment.
+    const server = await import('./release.ts?configured')
+    const f = fake([401, 200, 200])
+    await server.githubFetch('https://api.github.com/x', {}, undefined, undefined, f.impl)
+    await server.githubFetch('https://api.github.com/y', {}, undefined, undefined, f.impl)
+    assert.deepEqual(f.calls.map((c) => c.auth), ['Bearer refused-server-token', undefined, undefined])
+  } finally {
+    if (original === undefined) delete process.env.GITHUB_TOKEN
+    else process.env.GITHUB_TOKEN = original
+  }
+})
+
+test('only the published version’s exact Apple silicon and Windows installers are offered', async (t) => {
+  const { latestRelease } = await import('./release.ts')
+  const data = {
+    tag_name: 'v2.1.0',
+    assets: ['Total-2.1.0-x64.dmg', 'Total-Setup-2.0.0.exe', 'Total-2.1.0-arm64.dmg', 'Total-Setup-2.1.0.exe']
+      .map((name, id) => ({ id, name, browser_download_url: 'https://example.org/' + name }))
+  }
+  t.mock.method(globalThis, 'fetch', async () => Response.json(data))
+  const release = await latestRelease()
+  assert.equal(release?.version, '2.1.0')
+  assert.equal(release?.assets.mac?.publicUrl, 'https://example.org/Total-2.1.0-arm64.dmg')
+  assert.equal(release?.assets.win?.publicUrl, 'https://example.org/Total-Setup-2.1.0.exe')
+  data.assets.pop()
+  assert.equal((await latestRelease())?.assets.win, undefined)
+  data.assets.pop()
+  assert.equal((await latestRelease())?.assets.mac, undefined)
+  Object.assign(data, { draft: true })
+  assert.equal(await latestRelease(), null)
+  Object.assign(data, { draft: false, prerelease: true })
+  assert.equal(await latestRelease(), null)
 })
