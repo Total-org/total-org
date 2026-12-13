@@ -57,6 +57,13 @@ screen's **Accountant view** to see the same entry in the full app.
 | Get your GST ready to file | Taxes |
 | Ask a question ("how much do customers owe?") | **Ask Total** (⌘J) — answered by Total itself, no internet |
 
+In either view, press **⌘J** and choose **Check the last 12 months for gaps**. The table starts
+when your books begin or 12 months before the working month, whichever is later. It stops at
+the end of the previous month. The numbers count bills and bank rows. Bank rows combine all
+accounts. **To match** excludes rows you skipped. A zero can mean you had a quiet month.
+Compare each month with your originals, even if all its counts are positive. Open Sales,
+Purchases or Bank to investigate. This check reads existing entries and leaves them unchanged.
+
 After every save, a card says what was recorded, with **Undo** for a day while nothing else
 depends on it, and **Print** / **Share**. Home shows what needs your attention: late customers,
 GST due dates, a backup that is too old.

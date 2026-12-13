@@ -728,6 +728,11 @@ const PAYROLL_Q = /\b(?:salary|salaries|payroll|pay run|pay runs|wages|tankhwah|
 
 /** The intent of a question (or an entry request). */
 export function classify(text: string, today: string): AssistIntent {
+  // Match the entire request before the date and amount readers see "12".
+  const request = text.trim().toLowerCase().replace(/[?.!।]+$/, '').replace(/\s+/g, ' ')
+  if (/^(?:check|review|scan) (?:the )?(?:last|past) 12 months(?: for gaps)?$/.test(request)
+    || request === 'पिछले 12 महीनों की जाँच करें' || request === 'pichhle 12 mahine check karo') return { kind: 'yearReview' }
+
   const n = normalise(text)
   const q = n.q
   if (!q) return { kind: 'unknown' }

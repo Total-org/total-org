@@ -111,6 +111,19 @@ describe('Ask Total entry drafts for a bill and a purchase (stock on, not regist
   })
 })
 
+it('reviews only recorded months, including the October sale and purchase, without a bank account', async () => {
+  const r = await ask('Check the last 12 months for gaps', { today: '2025-11-01', lang: 'en' })
+  expect(r.intent).toBe('yearReview')
+  expect(r.review?.months).toHaveLength(7)
+  expect(r.review?.months.at(-1)).toEqual({ month: '2025-10', sales: 1, purchases: 1, statementRows: 0, openRows: 0 })
+  expect(r.review?.hasBank).toBe(false)
+  expect(r.links).toHaveLength(2)
+  expect(r.figures).toEqual([])
+  const early = await ask('check the last 12 months for gaps', { today: '2025-04-12', lang: 'en' })
+  expect(early.sentences.join(' ')).toContain('first month')
+  expect(early.review).toBeUndefined()
+})
+
 describe('R1 review: an Ask Total offer keeps the advance answer it was made with', () => {
   it('drafted while the customer held nothing, then they pay ₹500 ahead: approving the stored offer leaves that advance alone', async () => {
     // Sita owes ₹900 (above), holds no advance: the offer "sold 1 bag to Sita for 300" uses none,

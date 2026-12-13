@@ -337,7 +337,7 @@ describe('an amount and a name only', () => {
 
 // language (the Hindi "who owes me" chip used to fall through to "unknown").
 describe('Ask Total suggestion chips in every language', () => {
-  const want = { owed: 'owed', profit: 'figure', profitHinglish: 'figure', cash: 'money', gst: 'gst', entry: 'entry' } as const
+  const want = { yearReview: 'yearReview', owed: 'owed', profit: 'figure', profitHinglish: 'figure', cash: 'money', gst: 'gst', entry: 'entry' } as const
   for (const lang of LANGUAGES) {
     for (const [key, kind] of Object.entries(want)) {
       it(`${lang} assist.suggest.${key}`, () => {

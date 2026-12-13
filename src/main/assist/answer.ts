@@ -10,6 +10,7 @@
 // Sentences are templates (t(), assist.* keys, the Home's "Why?" sentences where they say it);
 // money only through money.ts. Names go through the search service (names.ts). Nothing here
 // talks to a model or the network.
+import { reviewYear } from '../services/yearReview'
 import type { DB } from '../db/connection'
 import type { CompanyInfo } from '@shared/domain'
 import type { AiSource } from '@shared/ai'
@@ -812,6 +813,32 @@ function taskAnswer(db: DB, intent: Extract<AssistIntent, { kind: 'task' }>, inp
 
 // ---------------------------------------------------------------- entry point
 
+function reviewAnswer(db: DB, company: CompanyInfo, today: string, t: Translate): AssistAnswer {
+  const review = reviewYear(db, company, today)
+  const intent = { kind: 'yearReview' } as const
+  if (!review) return answer(intent, [t('assist.year.early')])
+  const sentences = [
+    t('assist.year.range', { from: toPlainDate(review.from, t.lang), to: toPlainDate(review.to, t.lang) }),
+    t('assist.year.quiet', {
+      sales: review.months.filter(m => !m.sales).length,
+      purchases: review.months.filter(m => !m.purchases).length
+    })
+  ]
+  const links: AssistLink[] = [
+    { label: t('assist.link.sales'), target: target('simple-sales') },
+    { label: t('assist.link.purchases'), target: target('simple-purchases') }
+  ]
+  if (review.hasBank) {
+    sentences.push(t('assist.year.bank', {
+      quiet: review.months.filter(m => !m.statementRows).length,
+      open: review.months.reduce((n, m) => n + m.openRows, 0)
+    }))
+    links.push({ label: t('assist.link.bank'), target: target('simple-bank') })
+  }
+  sentences.push(t('assist.year.note'))
+  return answer(intent, sentences, { review, links })
+}
+
 export function askTotal(db: DB, company: CompanyInfo, input: AskInput, env: AskEnv): AssistAnswer {
   const lang = input.lang ?? companyLanguage(db)
   const t = translator(lang)
@@ -821,6 +848,8 @@ export function askTotal(db: DB, company: CompanyInfo, input: AskInput, env: Ask
   // inside it is rolled back — nothing persists.)
   return db.transaction((): AssistAnswer => {
     switch (intent.kind) {
+      case 'yearReview':
+        return reviewAnswer(db, company, input.today, t)
       case 'owed':
         return owedAnswer(db, intent, input, t)
       case 'gst':

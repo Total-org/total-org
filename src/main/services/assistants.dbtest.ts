@@ -391,6 +391,29 @@ describe('Run with AI — a pre-called assistant tool', () => {
     return { db: b.db, company: INFO, provider, registry: createToolRegistry(), settings: ON, user: { name: 'Arun', role: 'viewer' }, emit: (e) => events.push(e), runs: new AgentRuns(), today: TODAY, period: PERIOD, events }
   }
 
+  it('lets a viewer check a year through chat using only the monthly counts and the range', async () => {
+    const b = books()
+    voucher(b, 'purchase', '2025-05-10', [[b.rent, 'dr', 20_000_00], [b.vendor, 'cr', 20_000_00]], {
+      party: b.vendor, narration: 'Confidential lease', reference: 'LEASE-009'
+    })
+    const before = booksDigest(b)
+    const provider = new MockProvider([
+      { toolCalls: [{ name: 'review_year', arguments: {} }] },
+      { text: 'Check April against your paperwork.' }
+    ])
+    const turn = startTurn(deps(b, provider), { text: 'Check my books for gaps over the past year.' })
+    expect(await turn.finished).toEqual({ status: 'done' })
+    expect(provider.requests[0]?.tools.some(t => t.name === 'review_year')).toBe(true)
+    const output = provider.requests[1]?.input.find(item => item.type === 'tool_result')
+    if (output?.type !== 'tool_result') throw new Error('Expected the monthly counts')
+    expect(JSON.parse(output.output)).toMatchObject({ ok: true, result: {
+      from: '2025-04-01', to: '2025-05-31',
+      months: [{ month: '2025-04', purchases: 0 }, { month: '2025-05', purchases: 1 }]
+    } })
+    expect(output.output).not.toMatch(/Acme|HDFC|Confidential|LEASE-009|2000000/)
+    expect(booksDigest(b)).toBe(before)
+  })
+
   it('stores the tool call + result before the first model call; the answer quotes it with sourced figures', async () => {
     const b = books()
     voucher(b, 'payment', '2025-05-10', [[b.rent, 'dr', 10_000_00], [b.bank, 'cr', 10_000_00]])

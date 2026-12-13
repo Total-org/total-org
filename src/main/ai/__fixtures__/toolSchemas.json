@@ -479,6 +479,15 @@
     }
   },
   {
+    "name": "review_year",
+    "description": "Look for gaps in the last 12 completed months since books began. Counts sales bills, purchase bills, imported bank rows across all accounts and unmatched rows excluding skipped ones. A zero may mean no activity. Never infer missing documents or complete records from counts alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "close_checklist",
     "description": "The month-end close checklist for one month: each check (bank reconciliation, unallocated receipts/payments, overdue bills, GSTR-1/3B prepared, TDS/TCS deposited, negative stock, unbilled challans/GRNs, suspense, post-dated cheques, depreciation, regular expenses missing, blank narrations, rounding, open drafts, lock date) with its status (ok / warn / fail / done / na), a summary, the screen that fixes it and the first rows behind it.",
     "parameters": {
