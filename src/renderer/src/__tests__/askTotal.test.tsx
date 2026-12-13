@@ -87,6 +87,25 @@ async function askIt(text: string): Promise<void> {
 }
 
 describe('Ask Total — which panel', () => {
+  it.each(['simple', 'accountant'])('runs the year check locally in %s and opens the right sales list', async (mode) => {
+    useSession.setState({ ui: { mode } } as never)
+    const question = 'Check the last 12 months for gaps'
+    answers.set(question, base({
+      intent: 'yearReview', sentences: ['Checked.'], links: [{ label: 'See sales', target: { screen: 'simple-sales' } }],
+      review: { from: '2025-09-01', to: '2025-09-30', hasBank: true,
+        months: [{ month: '2025-09', sales: 2, purchases: 0, statementRows: 4, openRows: 1 }] }
+    }))
+    wrap(<AssistantPanel />)
+    fireEvent.click(await screen.findByText(question))
+    expect(await screen.findByRole('table', { name: 'Monthly counts' })).toBeTruthy()
+    expect(screen.getAllByRole('cell').map(c => c.textContent)).toEqual(['2', '0', '4', '1'])
+    expect(invoke.mock.calls.some(([channel]) => channel === 'ai:send')).toBe(false)
+    fireEvent.click(screen.getByTestId('ask-link'))
+    await waitFor(() => expect(useNav.getState().stack.at(-1)).toMatchObject(mode === 'simple'
+      ? { name: 'simple-sales' }
+      : { name: 'registers', tab: 'sales', from: '2025-09-01', to: '2025-09-30' }))
+  })
+
   it('simple mode with AI off: the panel is Ask Total (no key needed)', async () => {
     wrap(<AssistantPanel />)
     expect(await screen.findByTestId('ask-panel')).toBeTruthy()

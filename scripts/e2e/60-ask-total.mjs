@@ -235,6 +235,13 @@ await scenario('60-ask-total', async (h) => {
   assert(owes.includes('Total answered this itself'), 'Total answered it itself')
   assertEq(await page.locator('[data-testid="ai-panel"]').count(), 0, 'AI off: no AI panel')
 
+  const year = await askPanel('Check the last 12 months for gaps')
+  assert(year.includes('A quiet month can be normal') || year.includes('first month of your books'), 'year review explains available history')
+  if (year.includes('A quiet month')) {
+    const table = answers().last().getByRole('table', { name: 'Monthly counts' })
+    assert(await table.isVisible(), 'monthly counts are visible')
+    assert(year.includes('To match'), 'bank rows included for this shop')
+  }
   const which = await askPanel('5000 Verma')
   assert(which.includes('did Verma pay you, or did you pay Verma'), `an amount and a name: which way? (${which})`)
   assertEq(await page.locator('[data-testid="ask-suggestions"]').last().locator('button').count(), 2, 'two answers to press')

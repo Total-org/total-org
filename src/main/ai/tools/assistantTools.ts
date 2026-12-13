@@ -3,6 +3,7 @@
 // here formatted (the numbers rule).
 // draft_gst_2b_fix is the one draft tool: it turns a mismatch's suggested action into an
 // ai_drafts row — never a posting.
+import { reviewYear } from '../../services/yearReview'
 import { z } from 'zod'
 import type { AiSource } from '@shared/ai'
 import { ANOMALY_LABELS, anomalyRef, type AnomalyKind } from '@shared/anomalies'
@@ -218,4 +219,22 @@ export const findAnomaliesTool = defineTool({
   }
 })
 
-export const ASSISTANT_TOOLS: ToolDef[] = [closeChecklistTool, gst2bMismatchesTool, findAnomaliesTool, draftGst2bFixTool]
+const reviewYearTool = defineTool({
+  name: 'review_year',
+  description: 'Look for gaps in the last 12 completed months since books began. Counts sales bills, purchase bills, imported bank rows across all accounts and unmatched rows excluding skipped ones. A zero may mean no activity. Never infer missing documents or complete records from counts alone.',
+  input: z.object({}).strict(),
+  kind: 'read',
+  minRole: 'viewer',
+  handler: (_, ctx) => {
+    const review = reviewYear(ctx.db, ctx.company, ctx.today)
+    if (!review) return { data: { months: [], note: 'No month has ended since the books began.' }, sources: [] }
+    const sources: AiSource[] = [
+      { kind: 'screen', screen: 'registers', label: 'Sales bills', params: { tab: 'sales', from: review.from, to: review.to } },
+      { kind: 'screen', screen: 'registers', label: 'Purchase bills', params: { tab: 'purchase', from: review.from, to: review.to } }
+    ]
+    if (review.hasBank) sources.push({ kind: 'screen', screen: 'banking', label: 'Bank statements', params: { tab: 'import' } })
+    return { data: review, sources }
+  }
+})
+
+export const ASSISTANT_TOOLS: ToolDef[] = [reviewYearTool, closeChecklistTool, gst2bMismatchesTool, findAnomaliesTool, draftGst2bFixTool]

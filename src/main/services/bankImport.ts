@@ -22,6 +22,18 @@ import { IN_BOOKS, deleteVoucher, getVoucher, saveVoucher } from './vouchers'
 /** A match counts only while its voucher is in the books; a binned voucher's match is broken. */
 const LIVE_MATCH = `EXISTS (SELECT 1 FROM vouchers v WHERE v.id = m.voucher_id AND ${IN_BOOKS})`
 
+/** Counts across accounts. Skipped lines still show statement activity but need no match. */
+export function statementActivity(db: DB, from: string, to: string): { month: string; statementRows: number; openRows: number }[] {
+  return db.prepare(`
+    SELECT substr(l.date, 1, 7) AS month, COUNT(*) AS statementRows,
+           SUM(l.ignored_at IS NULL AND NOT EXISTS (
+             SELECT 1 FROM bank_statement_matches m WHERE m.statement_line_id = l.id AND ${LIVE_MATCH}
+           )) AS openRows
+    FROM bank_statement_lines l WHERE l.date BETWEEN ? AND ?
+    GROUP BY substr(l.date, 1, 7)
+  `).all(from, to) as { month: string; statementRows: number; openRows: number }[]
+}
+
 // ---------- profiles ----------
 
 interface ProfileRow {
