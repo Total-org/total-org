@@ -45,7 +45,11 @@ await scenario('76-approval-queue', async (h) => {
   const vouchers = async () => (await h.invoke('voucher:list', { from: '2000-04-01', to: '2099-03-31' })).length
 
   // ---------- accountant: two chat drafts → the queue ----------
-  await h.openAiChat()
+  await h.goto('gateway')
+  await h.page.waitForSelector('[data-testid="bookkeeper-chat"]')
+  await bothThemes('00-bookkeeper')
+  await h.click('bookkeeper-chat')
+  await h.page.waitForSelector('[data-testid="ai-input"]')
   for (const q of ['Pay 2,500 shop rent in cash', 'Pay 700 shop rent in cash']) {
     const before = (await h.invoke('ai:drafts', { status: 'open' })).length
     await h.fill('ai-input', q)

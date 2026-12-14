@@ -2,7 +2,7 @@
 
 These rules are for every agent that writes, fixes or reviews code in this repo: feature threads, fix threads, reviewers, Claude or GPT. They cover `src/`, `scripts/` and `site/`. Claude loads this file automatically only for files under `src/`; for `scripts/` and `site/` it is reached through the pointer in the root `CLAUDE.md` and `AGENTS.md`.
 
-The root `CLAUDE.md` holds the project's conventions (money in paise, audit, migrations, simple mode …). This file says **how** to write a change. Every PR is reviewed against both, and a breach of either is a finding.
+The root `CLAUDE.md` holds the project's conventions (money in paise, audit, migrations, simple mode …). This file says **how** to write a change. Check your own PR against both. One independent reviewer checks the release candidate before publication.
 
 The rules come from what the reviews of PRs #254–#283 kept finding: returns that disagree with the books, filed months that move, imports that overwrite later edits, warnings that fire on every save, guards that let the bad case through, risky paths left untested, and docs that claim more than the code does.
 
@@ -118,7 +118,7 @@ The rules come from what the reviews of PRs #254–#283 kept finding: returns th
   - `site/`: `cd site && npm test && npm run build`.
 - **Dates.** App code takes today from `todayISO()` and does day arithmetic with `addDaysISO` / `daysBetweenISO` (`dates.ts`). e2e scenarios use `localToday()`. Never `toISOString()` for today.
 - **No sleeps and no retries.** Wait on a state (`data-loading`, a row, `until(fn)`). A check that something did NOT happen first waits for what would make it happen: `h.ipcDrained()`, `h.frames()`, or the data it depends on being loaded.
-- **Before asking for review**, run `npm run typecheck`, `npm run lint` and every suite the change touches, all green. `lint` and `typecheck` don't cover `scripts/` or `site/`; run those parts' own tests.
+- **Before opening a PR**, run `npm run typecheck`, `npm run lint` and every suite the change touches, all green. `lint` and `typecheck` don't cover `scripts/` or `site/`; run those parts' own tests.
 
 ## 7. Docs and claims
 

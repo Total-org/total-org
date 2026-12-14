@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useExplain } from '../lib/explain'
 import { Gateway } from '../screens/Gateway'
 import { useNav, useSession } from '../state/stores'
 import { DEFAULT_FEATURES, type CompanyFeatures } from '@shared/features'
@@ -112,7 +113,10 @@ beforeEach(() => {
     useNav.setState({ go, stack: [{ name: 'gateway' }] })
   })
 })
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  useExplain.setState({ ready: false, handler: null })
+})
 
 describe('Gateway dashboard', () => {
   it('tiles render the service figures', async () => {
@@ -293,6 +297,25 @@ describe('Gateway dashboard', () => {
     expect(live.textContent).toMatch(/^May \d{4}: Sales/)
     // A hidden data table carries every exact value.
     expect(chart.querySelector('table caption')?.textContent).toBe('Sales vs purchases by month')
+  })
+
+  it('the dashboard opens AI settings without enabling a service', () => {
+    setup({ waiting: 0 })
+    fireEvent.click(screen.getByTestId('bookkeeper-setup'))
+    expect(go).toHaveBeenCalledWith({ name: 'settings', tab: 'ai' })
+    expect(invoke.mock.calls.some(([ch]) => ch === 'ai:settings:set')).toBe(false)
+  })
+
+  it('opens the full bank import, checks and review screens without posting', async () => {
+    useExplain.setState({ ready: true, handler: vi.fn() })
+    setup({ waiting: 0 })
+    fireEvent.click(await screen.findByTestId('bookkeeper-bank'))
+    expect(go).toHaveBeenCalledWith({ name: 'banking', tab: 'import' })
+    fireEvent.click(screen.getByTestId('bookkeeper-checks'))
+    expect(go).toHaveBeenCalledWith({ name: 'checks', tab: 'close' })
+    fireEvent.click(screen.getByTestId('bookkeeper-review'))
+    expect(go).toHaveBeenCalledWith({ name: 'ai-queue' })
+    expect(invoke.mock.calls.some(([ch]) => ch === 'ai:queue:approve')).toBe(false)
   })
 
   it('Phase 5: proposals waiting for approval show on the Dashboard and open the approval queue; none waiting, nothing shown', async () => {

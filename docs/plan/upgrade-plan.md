@@ -2,6 +2,10 @@
 
 Approved by the owner on 4 November 2026. Built from the 2 Nov draft (archived as `docs/plan/2026-11-02-reset-plan-draft.md`) and the owner's answers below.
 
+## Launch revision · 14 December 2026
+
+The owner now wants an AI bookkeeper at the centre of both modes. [The launch plan](ai-bookkeeper-launch.md) supersedes the November scope where it differs. Keep 1.0 on hold until the owner tests a consolidated build.
+
 ## Context
 
 Total 0.12.0 has a very wide feature list, and its most valuable parts are still unproven. GST never reaches the portal, the e-invoice client has never run live, the AI has only run against a mock, rounding differs between the bill and the return, and about 25 tax points are UNVERIFIED. Two agents are already cutting low-value features and hunting bugs in the core flows. This plan takes the app from there to a 1.0 that both shop owners and their accountants can trust, in about 3 months.
@@ -23,7 +27,7 @@ Total 0.12.0 has a very wide feature list, and its most valuable parts are still
 
 ## Rules for every phase
 
-- Every PR gets a review and green CI before it merges. Nothing is tagged or released without the owner's go.
+- Every PR gets self-review and green CI. One independent reviewer checks the final release candidate. Nothing is tagged or released without the owner's go.
 - **Figures in existing books never change silently.** Any change that moves a reported number comes with an upgrade-diff report (old vs new, per company), and the owner signs it off.
 - A few agents at a time, and no heavy builds running in parallel (the laptop is limited).
 - The AI and the GSP only **propose**. Every write goes through the same save path a person uses (`saveVoucher` / `simple:post`), so locks, roles and GST rules apply.

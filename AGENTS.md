@@ -8,7 +8,7 @@ Fully offline accounting app for Indian businesses — shop owners (simple mode)
 
 ## Working here
 
-- **Code quality rules: `src/CLAUDE.md`.** Every agent, Claude or GPT, reads it before writing or reviewing code, and reviewers check PRs against it.
+- **Code quality rules: `src/CLAUDE.md`.** Every agent, Claude or GPT, reads it before writing or reviewing code, and the final reviewer checks the release against it.
 - Layers: `src/shared/` = pure engine (no Electron, no DB), `src/main/` = SQLite + services + Zod-validated IPC, `src/renderer/` = React UI calling `window.total.invoke` only through `src/renderer/src/lib/client.ts`.
 - Money = integer paise; quantity = integer thousandths. No floats on amounts, ever.
 - Reports are always computed from `voucher_lines` at query time; never store derived balances. Queries on vouchers filter binned rows (`NOT_DELETED`; `notDeletedLint.test.ts` checks it).
@@ -20,15 +20,15 @@ Fully offline accounting app for Indian businesses — shop owners (simple mode)
 ## How work is run
 
 - **One thread per work package / PR**, on its own worktree and branch from `main`. At most **2–3 feature threads at a time** (3–4 only when the owner asks); supporting threads (reviewers, helpers) don't count.
-- **Review loop**: when a PR opens, its feature thread starts ONE independent review thread (Opus, high effort). The reviewer posts its findings as a PR comment and sends the feature thread the link; the feature thread fixes them, answers each finding on the PR and tells the reviewer "addressed, head `<sha>`"; the same reviewer re-reviews the new commits. Repeat until the verdict is **OK TO MERGE on the exact head** (still disagreeing after round 4 → the owner decides).
-- **Merge only when**: the review says OK TO MERGE, every CI check is green on the final head (smoke-mac included), the branch is up to date with `main`, and nothing moves a figure in existing books without the owner's sign-off. Then watch `main`'s CI (e2e-mac runs only there).
+- **One final review per release** (owner, 14 Dec 2026). Self-review each PR. Before any release, have one independent Sol 6.2 reviewer at medium or high effort check the complete change since the last public release, including figures, privacy, upgrade and installer results. Give the owner the verdict on the exact release candidate before deployment approval. Resolve findings and recheck changed commits before shipping. No separate reviewer per PR.
+- **Merge only when** every applicable CI check is green on the final head (smoke-mac included), the branch is up to date with `main`, and nothing moves a figure in existing books without the owner's sign-off. Then watch `main`'s CI (e2e-mac runs only there).
 - **Figures in existing books never change silently** — a change that moves a reported number comes with a before/after report and the owner's approval.
-- After the merge: unwatch the PR, remove the worktree and branch, settle the review thread and then the feature thread.
+- After the merge: unwatch the PR, remove the worktree and branch, settle the feature thread.
 - Questions only the owner can answer (figures, scope, money, anything risky) are asked plainly, recommended option first. Everything else is decided sensibly and said in the PR.
 - Goal between pieces of work: zero stale PRs and one long-lived branch (`main`).
 
 ## Ship
 
 - **Patch releases are automatic** every 12 hours (`.github/workflows/scheduled-release.yml`, ≈ 09:00 / 21:00 IST) through a strict gate: new shipped changes since the last tag, `main`'s full CI green on that commit, the upgrade test from the last release passing (figures identical unless a PR is labelled `figures-approved`), and no `release-blocker` PR. **Never tag or release by hand**; a minor bump or 1.0 is the owner's call.
-- Releases publish directly (never left as drafts — the update feed reads `releases/latest`). Installed apps check the site's `/api/latest` and offer `/api/download`; silent updates arrive once builds are signed with an Apple Developer ID.
+- Release builds remain drafts until the owner approves the protected production deployment after final review. The update feed reads `releases/latest`. Installed apps check the site's `/api/latest` and offer `/api/download`; silent updates arrive once builds are signed with an Apple Developer ID.
 - Site: Vercel auto-deploys `site/` on every push to `main`.

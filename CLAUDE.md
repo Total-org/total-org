@@ -66,7 +66,7 @@ cd site && npm run dev / npm run build   # marketing site
 
 **Code quality rules: `src/CLAUDE.md`.** Read it before writing or reviewing code. It covers the correct route over the easy one, one definition per figure, data saved before a change, tests, and docs that say exactly what the code does. Reviewers check every PR against it.
 
-See `AGENTS.md` → "How work is run": one thread per work package / PR, 2–3 feature threads at a time, the feature ↔ review thread loop (OK TO MERGE on the exact head), the merge conditions, no silent figure changes, and cleanup after merge. **Keep this file and `AGENTS.md` current**: a PR that adds or changes a convention updates the matching bullet here in the same PR (and `AGENTS.md` when its summary or the process changes).
+See `AGENTS.md` → "How work is run": one thread per work package / PR, 2–3 feature threads at a time, self-review on PRs and one independent Sol 6.2 review of the exact release candidate before owner approval, the merge conditions, no silent figure changes, and cleanup after merge. **Keep this file and `AGENTS.md` current**: a PR that adds or changes a convention updates the matching bullet here in the same PR (and `AGENTS.md` when its summary or the process changes).
 
 ## Hard rules & conventions
 

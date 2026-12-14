@@ -4,6 +4,14 @@ The full app is Total's accountant mode: Tally-style double-entry books, keyboar
 on the same books as the simple screens. The owner turns it on for a business in **Settings → How
 Total looks**, or open one screen through **Accountant view**.
 
+## AI bookkeeper
+
+Use **Set up AI** on the dashboard if you manage the connection. Once connected, **Ask AI** opens the
+assistant, **Read bills** opens Document capture, **Bank statements** opens statement import, and
+**Month-end checks** opens the close checklist. Select **Review work** or the waiting count to see
+the proposals and their accounts. Inspect amounts and source documents before approving.
+Imported bills awaiting answers are listed even when none is ready to post.
+
 ## Entering
 
 - **Vouchers**: sales, purchase, receipt, payment, contra, journal, credit / debit notes, stock
