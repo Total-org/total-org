@@ -14,7 +14,7 @@ import type { CompanyInfo } from '@shared/domain'
 import type { AiSettings } from '@shared/ai'
 import type { BillExtraction } from '@shared/capture/schema'
 import { parseExtraction } from '@shared/capture/parse'
-import { runAsAuditUser } from '../../services/audit'
+import { runAsAuditUser, writeAudit } from '../../services/audit'
 import { AiAbortError, type AiProvider } from '../types'
 import { redactSecrets } from '../provider'
 import { readCaptureFile } from './files'
@@ -32,6 +32,7 @@ export interface CaptureEnv {
   filesDir: string
   provider: () => AiProvider
   settings: () => AiSettings
+  approvalScope: () => string
   /** Why nothing may be sent right now (AI off, notice, no key), or null. */
   blocker: () => string | null
   images: ImageConverter
@@ -111,15 +112,13 @@ export class CaptureRunner {
   }
 
   /** Stop: abort the call in flight; the in-flight and approved items go back to 'queued'. */
-  stop(slug: string, db: DB | null): void {
+  stop(slug: string, db: DB): number {
     this.runs.get(slug)?.controller.abort()
-    if (db) {
-      try {
-        db.prepare("UPDATE capture_items SET status = 'queued', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE status IN ('pending', 'processing')").run()
-      } catch {
-        /* the handle is closing */
-      }
-    }
+    return db.transaction(() => {
+      const { changes } = db.prepare("UPDATE capture_items SET status = 'queued', approved_by = NULL, approval_scope = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE status IN ('pending', 'processing')").run()
+      if (changes) writeAudit(db, 'capture_item', 0, 'update', { queued: changes }, { stopped: true, backToQueued: changes })
+      return changes
+    })()
   }
 
   /** Per-item cancel: abort the call only when `id` is the item in flight (the caller marks it
@@ -172,9 +171,18 @@ export class CaptureRunner {
 
   private async processOne(env: CaptureEnv, item: CaptureItemRow, signal: AbortSignal, user: string): Promise<void> {
     const db = env.db
+    if (item.approvalScope !== env.approvalScope()) {
+      runAsAuditUser(user, () => patchItem(db, item.id, { status: 'queued', approvedBy: null, approvalScope: null }, true))
+      return
+    }
     runAsAuditUser(user, () => patchItem(db, item.id, { status: 'processing', attempts: item.attempts + 1, error: null }, false))
     const bytes = readCaptureFile(env.filesDir, item.storedPath, item.sha256)
     const doc = await prepareDocument(bytes, item.mime, env.images)
+    if (signal.aborted) throw new AiAbortError()
+    if (env.blocker() !== null || item.approvalScope !== env.approvalScope()) {
+      this.stop(env.slug, db)
+      return
+    }
     const res = await extractBill(
       { db, provider: env.provider(), settings: env.settings(), today: env.today(), companyGstin: env.company.gstin ?? null, signal },
       doc,
@@ -183,6 +191,10 @@ export class CaptureRunner {
     // Phase 2c: the HSN / SAC list for the line check (a list that cannot be read only skips the note).
     const hsnIndex = await loadHsnIndex().catch(() => null)
     if (signal.aborted) throw new AiAbortError()
+    if (env.blocker() !== null || item.approvalScope !== env.approvalScope()) {
+      this.stop(env.slug, db)
+      return
+    }
     const current = getItem(db, item.id)
     if (!current || current.status !== 'processing') return // cancelled or removed meanwhile
     const cost = res.costMicroUsd == null ? item.costMicroUsd : (item.costMicroUsd ?? 0) + res.costMicroUsd

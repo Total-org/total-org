@@ -1,5 +1,5 @@
 // Scenario 57 — WP 9.6 Bank, simple, with AI OFF (no key anywhere).
-//   1. A wizard company (trader, no GST, no stock) → Money → Bank: no bank yet → "Add a bank
+//   1. A wizard company (services, no GST, no stock) → Money → Bank: no bank yet → "Add a bank
 //      account" (the plain dialog) → two credit bills for Ramesh Traders.
 //   2. A statement in the HDFC layout of the parser fixture (src/shared/bankFormats/fixtures/
 //      hdfc-style.csv — its header block, dates made relative to today) is dropped on the screen:
@@ -71,15 +71,12 @@ await scenario('57-bank-simple', async (h) => {
   await attached(h, '[data-testid="setup-wizard"]')
   await h.fill('setup-name', 'Sharma Traders')
   await h.click('setup-next')
-  await h.click('setup-type-trader')
+  await h.click('setup-type-services')
   await h.click('setup-next')
   await h.click('setup-gst-no')
   await h.click('setup-next')
-  await h.click('setup-stock-no')
-  await h.click('setup-next')
   // WP 7.4: the oldest bill is 12 days old — the books begin early enough to hold it.
   await h.pickSetupStart(12)
-  await h.click('setup-fresh-new')
   await h.click('setup-next')
   await h.click('setup-finish')
   await h.waitScreen('gateway', 30000)

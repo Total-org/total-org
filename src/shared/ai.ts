@@ -39,8 +39,13 @@ export interface AiSettings {
   noticeAcceptedBy: string | null
   /** AI_DATA_NOTICE_VERSION accepted; a newer notice must be accepted again. */
   noticeVersion: number | null
+  /** Codex sends requests through a ChatGPT login. Absent means this company has not accepted that notice. */
+  codexNoticeVersion?: number
   defaultModel: string
   fastModel: string
+  /** Codex's available handoff models. Absent or null means the family is unavailable. */
+  terraModel?: string | null
+  deepModel?: string | null
   privacy: AiPrivacy
   /** model id → price. Editable in Settings → AI; empty by default (prices are not guessed). */
   prices: Record<string, AiModelPrice>
@@ -58,6 +63,12 @@ export interface AiSettings {
 }
 
 export const AI_DATA_NOTICE_VERSION = 1
+export const CODEX_DATA_NOTICE_VERSION = 1
+
+export function aiNoticeCurrent(settings: AiSettings, preset: string): boolean {
+  return !!settings.noticeAcceptedAt && settings.noticeVersion === AI_DATA_NOTICE_VERSION &&
+    (preset !== 'codex' || settings.codexNoticeVersion === CODEX_DATA_NOTICE_VERSION)
+}
 
 export const aiPriceSchema = z.object({
   inputPerM: z.number().int().min(0).max(1_000_000_000).nullable(),
@@ -371,7 +382,7 @@ export interface AiConnectionResult {
   error: string | null
   /** Phase 3a: the check filled in the models from the list (none was set, or the one set is not
    *  offered) — saved, audited. */
-  picked?: { defaultModel: string; fastModel: string } | null
+  picked?: { defaultModel: string; fastModel: string; terraModel?: string | null; deepModel?: string | null } | null
 }
 
 export interface AiToolInfo {

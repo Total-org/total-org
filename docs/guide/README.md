@@ -21,11 +21,11 @@ Updates: Total tells you when a new version is out and asks before it downloads 
 
 ## 2. Set up your business
 
-The first screen asks a few plain questions: your language (English, हिन्दी or Hinglish — Hindi
-and Hinglish are marked **beta** until a native speaker has checked them), the business name and
-state, what kind of business it is, whether you are registered for GST, whether you keep stock,
-and when your books start. If you were already in business, Home then asks you to **enter what you
-had on day one** — cash, bank, what customers owed you, what you owed suppliers, your stock.
+The setup wizard asks for your company name and state, the nature of your business, your GST
+registration, and the company’s start date. Total uses the stock setting for your business type.
+If you choose a date before today, Home offers **Enter what you had on day one** for opening
+balances and stock. The wizard uses Total’s current language, which you can change in
+**Settings → How Total looks**.
 
 Coming from Tally? Say so in the setup and Total opens the Tally import afterwards.
 

@@ -24,6 +24,11 @@ const click = (id: string): void => {
   fireEvent.click(screen.getByTestId(id))
 }
 const next = (): void => click('setup-next')
+function enterStart(value = TODAY): void {
+  const input = screen.getByTestId('setup-start-date')
+  fireEvent.change(input, { target: { value: value.split('-').reverse().join('-') } })
+  fireEvent.blur(input)
+}
 const step = (): string | null => screen.getByTestId('setup-wizard').getAttribute('data-step')
 
 function renderWizard(onFinish = vi.fn(async () => {})): { onFinish: typeof onFinish; onFullForm: () => void; onSample: () => void } {
@@ -44,58 +49,62 @@ describe('setup wizard', () => {
   it('an unregistered kirana: every step checks itself, then one payload with no GST', async () => {
     const { onFinish } = renderWizard()
     expect(step()).toBe('business')
-    expect(screen.getByTestId('setup-step-label').textContent).toBe('Step 1 of 6')
-    // The state list runs in code order (01 first).
-    const options = [...(screen.getByTestId('setup-state') as HTMLSelectElement).options].map((o) => o.value)
-    expect(options.slice(0, 3)).toEqual(['01', '02', '03'])
+    expect(screen.getByTestId('setup-step-label').textContent).toBe('Step 1 of 5')
+    expect(screen.queryByTestId('setup-language')).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Company Name' })).toBe(screen.getByTestId('setup-name'))
+    // The displayed names are separate from the state codes saved with the company.
+    const options = [...(screen.getByRole('combobox', { name: 'State' }) as HTMLSelectElement).options]
+    expect(options.slice(0, 3).map((o) => [o.value, o.text])).toEqual([['01', 'Jammu & Kashmir'], ['02', 'Himachal Pradesh'], ['03', 'Punjab']])
+    expect(options.every((o) => !/^\d/.test(o.text))).toBe(true)
+    expect(options.find((o) => o.value === '38')?.text).toBe('Ladakh')
     next()
     expect(step()).toBe('business')
-    expect(screen.getByText('Type the name of your business.')).toBeTruthy()
+    expect(screen.getByText('Enter your company name.')).toBeTruthy()
     fireEvent.change(screen.getByTestId('setup-name'), { target: { value: 'Ramesh Kirana' } })
-    expect(screen.queryByText('Type the name of your business.')).toBeNull()
+    fireEvent.change(screen.getByTestId('setup-state'), { target: { value: '38' } })
+    expect(screen.queryByText('Enter your company name.')).toBeNull()
     next()
     expect(step()).toBe('type')
+    expect(screen.getByRole('heading', { name: 'Nature of Business' })).toBeTruthy()
+    expect(screen.getAllByRole('radio').map((choice) => choice.textContent)).toEqual(['Shop', 'Trader', 'Services', 'Manufacturer'])
     next()
     expect(screen.getByTestId('setup-choice-error').textContent).toBe('Pick the kind of business closest to yours.')
     click('setup-type-retail')
     next()
     expect(step()).toBe('gst')
     next()
-    expect(screen.getByTestId('setup-choice-error').textContent).toMatch(/Not sure/)
+    expect(screen.getByTestId('setup-choice-error').textContent).toBe('Choose your GST registration.')
+    expect(screen.getByRole('heading', { name: 'GST ?' })).toBeTruthy()
+    expect(screen.getAllByRole('radio').map((option) => option.textContent)).toEqual(['Regular', 'Composite', 'Not Registered'])
     click('setup-gst-no')
     expect(screen.queryByTestId('setup-gstin')).toBeNull()
     next()
-    // Stock: a shop starts at "Yes" (its preset), the user can change it.
-    expect(step()).toBe('stock')
-    expect(screen.getByTestId('setup-stock-yes').getAttribute('aria-checked')).toBe('true')
-    next()
     expect(step()).toBe('start')
-    expect(screen.getByTestId('setup-start-fy').textContent).toContain('Start of this financial year (1 Apr 2026)')
-    expect(screen.getByTestId('setup-start-today').textContent).toContain('13 Oct 2026')
+    expect(screen.getByRole('textbox', { name: 'Start Day of the Company' })).toBe(screen.getByTestId('setup-start-date'))
     next()
-    expect(screen.getByTestId('setup-choice-error').textContent).toBe('Choose one.')
-    // Audit A7 / UX-9: a new business starts today unless the user picked a start themselves;
-    // "already running" goes back to the FY start, "starting fresh" to today again.
-    click('setup-fresh-new')
-    expect(screen.getByTestId('setup-start-today').getAttribute('aria-checked')).toBe('true')
-    click('setup-fresh-continuing')
-    expect(screen.getByTestId('setup-start-fy').getAttribute('aria-checked')).toBe('true')
-    click('setup-fresh-new')
-    expect(screen.getByTestId('setup-start-today').getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByText('Pick the first day to record.')).toBeTruthy()
+    enterStart('2026-12-01')
+    next()
+    expect(screen.getByText('The first day can’t be after today.')).toBeTruthy()
+    enterStart()
+    enterStart('2026-02-30')
+    next()
+    expect(screen.getByText('Pick the first day to record.')).toBeTruthy()
+    enterStart()
     next()
     expect(step()).toBe('tally')
-    expect(screen.getByTestId('setup-summary').textContent).toContain('Shop (kirana / retail)')
+    expect(screen.getByTestId('setup-summary').textContent).toContain('Shop')
     click('setup-finish')
     await waitFor(() => expect(onFinish).toHaveBeenCalledTimes(1))
     const [payload, opts] = onFinish.mock.calls[0]! as unknown as [SimpleSetupInput, { tally: boolean }]
     expect(payload).toEqual({
-      name: 'Ramesh Kirana', stateCode: '27', businessType: 'retail', gst: 'no', gstin: null, filing: null,
+      name: 'Ramesh Kirana', stateCode: '38', businessType: 'retail', gst: 'no', gstin: null, filing: null,
       stock: true, startDate: '2026-10-13', fresh: true, mode: 'simple', fromTally: false
     })
     expect(opts).toEqual({ tally: false })
   })
 
-  it('regular GST asks for the GSTIN (checked against the state) and the filing frequency; Tally and the full app can be chosen', async () => {
+  it('regular GST asks for the GSTIN (checked against the state) and the filing frequency; Tally and Edit preserve answers', async () => {
     const { onFinish } = renderWizard()
     fireEvent.change(screen.getByTestId('setup-name'), { target: { value: 'Asha Design' } })
     next()
@@ -103,7 +112,7 @@ describe('setup wizard', () => {
     next()
     click('setup-gst-regular')
     next()
-    expect(screen.getByText('Type your GSTIN, or choose “Not sure” and add it later.')).toBeTruthy()
+    expect(screen.getByText('Enter your GSTIN.')).toBeTruthy()
     expect(screen.getByText('Choose how often you file GST returns.')).toBeTruthy()
     fireEvent.change(screen.getByTestId('setup-gstin'), { target: { value: '29AAPFU0939F1ZV' } })
     click('setup-filing-quarterly')
@@ -111,45 +120,36 @@ describe('setup wizard', () => {
     expect(screen.getByText(/This doesn’t look like a GSTIN|another state/)).toBeTruthy()
     fireEvent.change(screen.getByTestId('setup-gstin'), { target: { value: '27aapfu0939f1zv' } })
     next()
-    expect(step()).toBe('stock')
-    // Services start at "No" stock.
-    expect(screen.getByTestId('setup-stock-no').getAttribute('aria-checked')).toBe('true')
-    next()
-    click('setup-start-earlier')
-    click('setup-fresh-continuing')
-    next()
-    expect(screen.getByText('Pick the first day to record.')).toBeTruthy()
-    fireEvent.change(screen.getByTestId('setup-start-date'), { target: { value: '01-07-2025' } })
-    fireEvent.blur(screen.getByTestId('setup-start-date'))
+    expect(step()).toBe('start')
+    enterStart('2025-07-01')
     next()
     expect(step()).toBe('tally')
     click('setup-tally-yes')
-    click('setup-accountant-mode')
+    expect(screen.queryByTestId('setup-accountant-mode')).toBeNull()
+    click('setup-edit')
+    expect(step()).toBe('business')
+    fireEvent.change(screen.getByTestId('setup-name'), { target: { value: 'Asha Studio' } })
+    next()
+    next()
+    next()
+    next()
+    expect(screen.getByTestId('setup-summary').textContent).toContain('Asha Studio')
+    expect(screen.getByTestId('setup-tally-yes').getAttribute('aria-checked')).toBe('true')
     click('setup-finish')
     await waitFor(() => expect(onFinish).toHaveBeenCalledTimes(1))
     const [payload, opts] = onFinish.mock.calls[0]! as unknown as [SimpleSetupInput, { tally: boolean }]
-    expect(payload).toMatchObject({ businessType: 'services', gst: 'regular', gstin: '27AAPFU0939F1ZV', filing: 'quarterly', stock: false, startDate: '2025-07-01', fresh: false, mode: 'accountant', fromTally: true })
+    expect(payload).toMatchObject({ name: 'Asha Studio', businessType: 'services', gst: 'regular', gstin: '27AAPFU0939F1ZV', filing: 'quarterly', stock: false, startDate: '2025-07-01', fresh: false, mode: 'simple', fromTally: true })
     expect(opts).toEqual({ tally: true })
   })
 
-  it('WP 10.4: the language is asked first and applies at once; the payload carries it as the company language', async () => {
+  it('uses the saved language for the wizard and the new company', async () => {
+    localStorage.setItem(LANGUAGE_KEY, 'hi')
     const { onFinish } = renderWizard()
-    // English to start with on an English machine; the picker sits above the first question.
-    expect(screen.getByTestId('setup-language-en').getAttribute('aria-checked')).toBe('true')
-    expect(screen.getByTestId('setup-step-label').textContent).toBe('Step 1 of 6')
-    // Phase 6: Hindi and Hinglish are labelled beta, in the picker's own language.
-    expect(screen.getByTestId('setup-language-en').textContent).toBe('English')
-    expect(screen.getByTestId('setup-language-hi').textContent).toBe('हिन्दी (beta)')
-    expect(screen.getByTestId('setup-language-hinglish').textContent).toBe('Hinglish (beta)')
-    click('setup-language-hi')
-    expect(screen.getByTestId('setup-language-hinglish').textContent).toBe('Hinglish (बीटा)')
-    expect(localStorage.getItem(LANGUAGE_KEY)).toBe('hi')
-    // The wizard itself re-renders in Hindi.
-    expect(screen.getByTestId('setup-step-label').textContent).toBe(t('simple.setup.step', { step: 1, total: 6 }, 'hi'))
+    expect(screen.getByTestId('setup-step-label').textContent).toBe(t('simple.setup.step', { step: 1, total: 5 }, 'hi'))
     expect(screen.getByTestId('setup-next').textContent).toBe(t('common.next', undefined, 'hi'))
     // State names in Hindi, code order and values unchanged.
     const stateOpts = [...(screen.getByTestId('setup-state') as HTMLSelectElement).options]
-    expect(stateOpts.find((o) => o.value === '27')?.textContent).toBe('27 · महाराष्ट्र')
+    expect(stateOpts.find((o) => o.value === '27')?.textContent).toBe('महाराष्ट्र')
     expect(stateOpts.slice(0, 2).map((o) => o.value)).toEqual(['01', '02'])
     fireEvent.change(screen.getByTestId('setup-name'), { target: { value: 'Ramesh Kirana' } })
     next()
@@ -157,12 +157,9 @@ describe('setup wizard', () => {
     next()
     click('setup-gst-no')
     next()
+    enterStart()
     next()
-    // Dates in plain words follow the language too.
-    expect(screen.getByTestId('setup-start-today').textContent).toContain('13 अक्तूबर 2026')
-    click('setup-start-fy')
-    click('setup-fresh-new')
-    next()
+    expect(screen.getByTestId('setup-summary').textContent).toContain('13 अक्तूबर 2026')
     click('setup-finish')
     await waitFor(() => expect(onFinish).toHaveBeenCalledTimes(1))
     const [payload] = onFinish.mock.calls[0]! as unknown as [SimpleSetupInput]
@@ -173,29 +170,30 @@ describe('setup wizard', () => {
     const lang = vi.spyOn(window.navigator, 'language', 'get').mockReturnValue('hi-IN')
     try {
       renderWizard()
-      expect(screen.getByTestId('setup-language-hi').getAttribute('aria-checked')).toBe('true')
+      expect(screen.getByTestId('setup-step-label').textContent).toBe(t('simple.setup.step', { step: 1, total: 5 }, 'hi'))
+      expect(localStorage.getItem(LANGUAGE_KEY)).toBe('hi')
       cleanup()
       localStorage.setItem(LANGUAGE_KEY, 'hinglish')
       renderWizard()
-      expect(screen.getByTestId('setup-language-hinglish').getAttribute('aria-checked')).toBe('true')
+      expect(screen.getByTestId('setup-step-label').textContent).toBe(t('simple.setup.step', { step: 1, total: 5 }, 'hinglish'))
+      expect(localStorage.getItem(LANGUAGE_KEY)).toBe('hinglish')
     } finally {
       lang.mockRestore()
     }
   })
 
-  it('"not sure" is explained and asks for nothing more; Back keeps the answers', () => {
+  it('Back keeps the selected GST registration', () => {
     renderWizard()
     fireEvent.change(screen.getByTestId('setup-name'), { target: { value: 'X' } })
     next()
-    click('setup-type-other')
+    click('setup-type-services')
     next()
-    click('setup-gst-not_sure')
-    expect(screen.getByTestId('setup-not-sure-note').textContent).toMatch(/change this later/)
+    click('setup-gst-no')
     next()
-    expect(step()).toBe('stock')
+    expect(step()).toBe('start')
     click('setup-back')
     expect(step()).toBe('gst')
-    expect(screen.getByTestId('setup-gst-not_sure').getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByTestId('setup-gst-no').getAttribute('aria-checked')).toBe('true')
   })
 
   it('a failed create shows the reason and lets the user try again', async () => {
@@ -205,12 +203,11 @@ describe('setup wizard', () => {
     renderWizard(onFinish)
     fireEvent.change(screen.getByTestId('setup-name'), { target: { value: 'X' } })
     next()
-    click('setup-type-other')
+    click('setup-type-services')
     next()
     click('setup-gst-no')
     next()
-    next()
-    click('setup-fresh-new')
+    enterStart()
     next()
     click('setup-finish')
     await waitFor(() => expect(screen.getByTestId('setup-failure').textContent).toContain('disk full'))
@@ -219,6 +216,16 @@ describe('setup wizard', () => {
 })
 
 describe('company-select', () => {
+  it('Escape leaves first-run setup for the empty company list and Create company opens it again', async () => {
+    invoke.mockImplementation(async (channel: string) => (channel === 'company:list' ? { ok: true, data: { companies: [] } } : { ok: false, error: 'x' }))
+    render(withClient(<CompanySelect />))
+    await screen.findByTestId('setup-wizard')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('setup-wizard')).toBeNull()
+    click('btn-company-setup')
+    expect(screen.getByTestId('setup-wizard')).toBeTruthy()
+  })
+
   it('first run shows the wizard, with the full form and sample data in the full app on the same screen', async () => {
     invoke.mockImplementation(async (channel: string) => {
       if (channel === 'company:list') return { ok: true, data: { companies: [] } }

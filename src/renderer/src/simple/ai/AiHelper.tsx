@@ -9,7 +9,7 @@
 import { UsdRateField } from '../../components/ai/UsdRateField'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AI_DATA_NOTICE_VERSION, aiModelIdSchema, type AiConnectionResult } from '@shared/ai'
+import { aiNoticeCurrent, aiModelIdSchema, type AiConnectionResult, type AiSettingsView } from '@shared/ai'
 import { classifyAiError, modelsListText, monthSpend, monthSpendSentence, pickModels, rateNote, usdRateOn, type AiPlainError } from '@shared/simple/aiPlain'
 import { todayISO, toPlainDate } from '@shared/dates'
 import type { MessageKey } from '@shared/i18n'
@@ -57,13 +57,27 @@ function Card({ title, right, children, testId }: { title: string; right?: React
 
 export function AiHelper(): React.JSX.Element {
   const t = useT()
+  const { data: view } = useQuery({ queryKey: SETTINGS_KEY, queryFn: aiApi.settings })
+  if (!view) {
+    return (
+      <Page width="narrow" data-testid="simple-ai">
+        <h1 className="mb-5 font-serif text-heading font-semibold tracking-tight text-ink">{t('simple.ai.title')}</h1>
+        <SkeletonRows rows={6} />
+      </Page>
+    )
+  }
+  const { preset, baseUrl, caps } = view.provider
+  return <AiHelperSettings key={JSON.stringify([preset, baseUrl, caps])} view={view} />
+}
+
+function AiHelperSettings({ view }: { view: AiSettingsView }): React.JSX.Element {
+  const t = useT()
   const nav = useNav()
   const toast = useToasts()
   const queryClient = useQueryClient()
   // WP 7.2: an owner, or someone the owner granted "can manage the AI assistant".
   const canEdit = useCanManageAi()
   const user = useSession((s) => s.user)
-  const { data: view } = useQuery({ queryKey: SETTINGS_KEY, queryFn: aiApi.settings })
   const { data: usage } = useQuery({ queryKey: USAGE_KEY, queryFn: aiApi.usage })
   const { data: rates } = useQuery({ queryKey: RATES_KEY, queryFn: cfApi.fx.rates })
   const { data: canSet } = useQuery({ queryKey: CAN_SET_KEY, queryFn: aiApi.keyCanSet })
@@ -92,20 +106,13 @@ export function AiHelper(): React.JSX.Element {
     else setError(e)
   }
 
-  if (!view) {
-    return (
-      <Page width="narrow" data-testid="simple-ai">
-        <h1 className="mb-5 font-serif text-heading font-semibold tracking-tight text-ink">{t('simple.ai.title')}</h1>
-        <SkeletonRows rows={6} />
-      </Page>
-    )
-  }
   const s = view.settings
-  const noticeCurrent = !!s.noticeAcceptedAt && s.noticeVersion === AI_DATA_NOTICE_VERSION
+  const provider = view.provider
+  const isCodex = provider.preset === 'codex'
+  const noticeCurrent = aiNoticeCurrent(s, provider.preset)
   const on = view.ready
   // Asked from main before anything is pasted; its own refusals in ai:key:set stay as the backstop.
   const keyBlock = canSet && !canSet.allowed && (canSet.reason === 'other_company_has_users' || (canSet.reason === 'owner_only' && !canEdit)) ? canSet.reason : null
-  const provider = view.provider
   const service = presetName(provider.preset, t)
   const keyReady = view.keyPresent || view.mock || !provider.needsKey
   const canTest = keyReady || key.trim().length > 0
@@ -126,7 +133,7 @@ export function AiHelper(): React.JSX.Element {
     setError(null)
     setCheck(null)
     setStoppedByCheck(false)
-    const typed = key.trim()
+    const typed = isCodex ? '' : key.trim()
     if (typed && typed.length < 8) {
       setKeyError({ kind: 'key', field: 'key', key: 'simple.ai.key.tooShort', detail: '' }) // i18n-technical
       return
@@ -155,7 +162,7 @@ export function AiHelper(): React.JSX.Element {
         return
       }
       // Main already saved a pick when no model was set (or the one set isn't offered).
-      const pick = result.picked ? { ...result.picked, changed: false, found: true } : pickModels(result.models, s)
+      const pick = result.picked ? { ...result.picked, changed: false, found: true } : pickModels(result.models, s, isCodex)
       if (pick.changed && canEdit) {
         await aiApi.setSettings({ defaultModel: pick.defaultModel, fastModel: pick.fastModel })
       }
@@ -172,7 +179,7 @@ export function AiHelper(): React.JSX.Element {
     setError(null)
     setBusy('on')
     try {
-      if (!noticeCurrent) await aiApi.acceptNotice()
+      if (!noticeCurrent) await aiApi.acceptNotice(provider.preset)
       await aiApi.setSettings({ enabled: true })
       await refresh()
       toast.push('success', t('simple.ai.turnedOn'))
@@ -228,8 +235,13 @@ export function AiHelper(): React.JSX.Element {
 
   const NOTICE_FULL: MessageKey[] = ['simple.ai.notice.full1', 'simple.ai.notice.full2', 'simple.ai.notice.full3', 'simple.ai.notice.full4', 'simple.ai.notice.full5', 'simple.ai.notice.full6'] // i18n-technical
   /** OpenAI keeps the notice words it always had; another service is named in them. */
-  const noticeText = (k: MessageKey): string =>
-    k === 'simple.ai.notice.full2' && provider.preset !== 'openai' ? t('simple.ai.notice.full2Service', { service }) : t(k) // i18n-technical: keys in NOTICE_FULL
+  const noticeText = (k: MessageKey): string => {
+    if (isCodex && k === 'simple.ai.notice.full3') return t('simple.ai.notice.captureCodex')
+    if (k === 'simple.ai.notice.full2' && provider.preset !== 'openai') {
+      return isCodex ? t('simple.ai.notice.whereCodex') : t('simple.ai.notice.full2Service', { service })
+    }
+    return t(k) // i18n-technical: keys in NOTICE_FULL
+  }
   const typedOk = aiModelIdSchema.safeParse(typedModel).success
   const saveTyped = async (): Promise<void> => {
     if (!typedOk) return
@@ -261,7 +273,7 @@ export function AiHelper(): React.JSX.Element {
             <li>{t('simple.ai.notice.sent')}</li>
             <li>{s.privacy.maskIds ? t('simple.ai.notice.masked') : t('simple.ai.notice.notMasked')}</li>
             <li data-testid="simple-ai-notice-where">
-              {provider.local
+              {isCodex ? t('simple.ai.notice.whereCodex') : provider.local
                 ? t('simple.ai.notice.whereLocal', { service })
                 : provider.preset === 'openai'
                   ? t('simple.ai.notice.where')
@@ -283,7 +295,6 @@ export function AiHelper(): React.JSX.Element {
         </Card>
 
         <ProviderCard
-          key={`${provider.preset}|${provider.baseUrl}|${JSON.stringify(provider.caps)}` /* i18n-technical */}
           view={view}
           canEdit={canEdit}
           blocked={!!keyBlock}
@@ -295,18 +306,18 @@ export function AiHelper(): React.JSX.Element {
           onDirty={setServiceDirty}
         />
 
-        <Card title={t('simple.ai.key.title')} testId="simple-ai-key">
+        <Card title={isCodex ? t('simple.ai.key.codexTitle') : t('simple.ai.key.title')} testId="simple-ai-key">
           <p className="mb-3 text-small text-muted" data-testid="simple-ai-key-what">
-            {!provider.needsKey ? t('simple.ai.key.whatLocal') : provider.preset === 'openai' ? t('simple.ai.key.what') : t('simple.ai.key.whatService', { service })}
+            {isCodex ? t('simple.ai.key.codexLogin') : !provider.needsKey ? t('simple.ai.key.whatLocal') : provider.preset === 'openai' ? t('simple.ai.key.what') : t('simple.ai.key.whatService', { service })}
           </p>
-          {!view.secureStorageAvailable && <Banner tone="warning" className="mb-3">{t('simple.ai.error.noSecureStorage')}</Banner>}
-          {keyBlock && (
+          {!isCodex && !view.secureStorageAvailable && <Banner tone="warning" className="mb-3">{t('simple.ai.error.noSecureStorage')}</Banner>}
+          {!isCodex && keyBlock && (
             <Banner tone="info" className="mb-3" testId="simple-ai-key-blocked">
               {keyBlock === 'owner_only' ? t('simple.ai.key.blockedOwner') : t('simple.ai.key.blockedOther')}
             </Banner>
           )}
           <div className="flex items-start gap-2">
-            <div className="min-w-0 flex-1">
+            {!isCodex && <div className="min-w-0 flex-1">
               <Field label={t('simple.ai.key.label')} hint={view.keyPresent && view.keyHint ? t('simple.ai.key.saved', { hint: view.keyHint }) : undefined}>
                 <TextInput
                   type="password"
@@ -325,8 +336,8 @@ export function AiHelper(): React.JSX.Element {
               </Field>
               {keyError && <PlainError error={keyError} testId="simple-ai-key-error" />}
               {serviceDirty && <p className="mt-1 text-small text-warning" data-testid="simple-ai-save-service-first">{t('simple.ai.provider.saveFirst')}</p>}
-            </div>
-            <div className="mt-[22px] flex shrink-0 gap-2">
+            </div>}
+            <div className={isCodex ? 'flex shrink-0 gap-2' : 'mt-[22px] flex shrink-0 gap-2'}>
               <Button variant="primary" disabled={!canEdit || busy !== null || !canTest || serviceDirty} loading={busy === 'check'} onClick={() => void checkIt()} data-testid="simple-ai-check">
                 {busy === 'check' ? t('simple.ai.key.checking') : key.trim() || !view.keyPresent ? t('simple.ai.key.check') : t('simple.ai.key.recheck')}
               </Button>
@@ -357,10 +368,10 @@ export function AiHelper(): React.JSX.Element {
           {stoppedByCheck && (
             <p className="mt-2 text-small text-warning" data-testid="simple-ai-stopped">{t('simple.ai.key.stopped')}</p>
           )}
-          <p className="mt-3 text-hint text-muted">
+          {!isCodex && <p className="mt-3 text-hint text-muted">
             {t('simple.ai.key.shared')}
             {!user ? ` ${t('simple.ai.key.noUsers')}` : ''}
-          </p>
+          </p>}
           {view.keyPresent && canEdit && !keyBlock && (
             <Button size="sm" variant="ghost" className="mt-2" disabled={busy !== null} onClick={() => void removeKey()} data-testid="simple-ai-remove-key">
               {t('simple.ai.key.remove')}
@@ -386,7 +397,7 @@ export function AiHelper(): React.JSX.Element {
               {canEdit && (
                 <Button
                   variant="primary"
-                  disabled={busy !== null || !keyReady || !!view.needsModel}
+                  disabled={busy !== null || !keyReady || !!view.needsModel || serviceDirty}
                   loading={busy === 'on'}
                   onClick={() => void turnOn()}
                   data-testid="simple-ai-on"

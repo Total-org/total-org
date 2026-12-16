@@ -15,14 +15,43 @@ describe('presets', () => {
     expect(presetKeySecret('openai')).toBe('openai_api_key')
   })
 
-  it('every other preset speaks Chat Completions; local ones need no key and default to localhost', () => {
-    for (const id of AI_PRESET_IDS.filter((p) => p !== 'openai')) expect(AI_PRESETS[id].api).toBe('chat')
+  it('the OpenAI-compatible presets speak Chat Completions; local models need no key and default to localhost', () => {
+    for (const id of AI_PRESET_IDS.filter((p) => p !== 'openai' && p !== 'codex')) expect(AI_PRESETS[id].api).toBe('chat')
     expect(AI_PRESETS.ollama).toMatchObject({ local: true, needsKey: false, baseUrl: 'http://localhost:11434/v1' })
     expect(AI_PRESETS.lmstudio).toMatchObject({ local: true, needsKey: false, baseUrl: 'http://localhost:1234/v1' })
     expect(resolveAiProvider({ preset: 'ollama', baseUrl: null, caps: null })).toMatchObject({ baseUrl: 'http://localhost:11434/v1', urlProblem: null })
     // Keys and headers are kept per preset.
     expect(new Set(AI_PRESET_IDS.map(presetKeySecret)).size).toBe(AI_PRESET_IDS.length)
     expect(presetHeadersSecret('custom')).toBe('ai_headers:custom')
+  })
+
+  it('Codex uses stdio and ChatGPT sign-in, with text requests and Total tools', () => {
+    expect(resolveAiProvider({ preset: 'codex', baseUrl: null, caps: null })).toMatchObject({
+      api: 'codex', baseUrl: '', urlProblem: null, local: false, needsKey: false,
+      caps: { tools: true, structured: true, images: false, files: false }
+    })
+  })
+
+  it('moves existing Codex settings off Astra, preferring Luna for routine work and Sol for large analyses', () => {
+    const old = { defaultModel: 'gpt-6.3-astra', fastModel: 'gpt-5.6-luna' }
+    const catalog = ['gpt-6.3-astra', 'gpt-6-sol', 'gpt-6.2-sol', 'gpt-5.6-terra', 'gpt-6.1-terra', 'gpt-5.6-luna', 'gpt-6-luna']
+    expect(pickModels(catalog, old, true)).toMatchObject({
+      defaultModel: 'gpt-6-luna', fastModel: 'gpt-6-luna', terraModel: 'gpt-6.1-terra', deepModel: 'gpt-6.2-sol', changed: true, found: true
+    })
+    expect(pickModels(['gpt-6.3-astra', 'gpt-6.1-terra'], old, true)).toMatchObject({
+      defaultModel: 'gpt-6.1-terra', fastModel: 'gpt-6.1-terra', terraModel: 'gpt-6.1-terra', deepModel: null, found: true
+    })
+    expect(pickModels(['gpt-6.3-astra', 'gpt-6.2-sol'], old, true).found).toBe(false)
+  })
+
+  it('uses the latest version in each Codex family and prefers the undated name for that version', () => {
+    const catalog = [
+      'gpt-6-luna', 'gpt-7.1-luna-2027-01-11', 'gpt-7.1-luna-2027-01-16',
+      'gpt-7.9-astra', 'gpt-6.1-terra', 'gpt-7-terra-2027-01-16', 'gpt-7-terra',
+      'gpt-6.2-sol', 'gpt-7.2-sol', 'gpt-7.1-sol'
+    ]
+    expect(pickModels(catalog, { defaultModel: 'gpt-6-luna', fastModel: 'gpt-6-luna', deepModel: 'gpt-6.2-sol' }, true))
+      .toMatchObject({ defaultModel: 'gpt-7.1-luna-2027-01-16', terraModel: 'gpt-7-terra', deepModel: 'gpt-7.2-sol', changed: true })
   })
 
   it('shared code carries no hosted API address (it would land in the renderer bundle)', () => {

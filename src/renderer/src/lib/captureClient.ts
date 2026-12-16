@@ -15,7 +15,7 @@ export const captureApi = {
   addFiles: (files: { name: string; base64: string }[]) => call<{ added: number[]; refused: string[] }>('capture:addFiles', { files }),
   estimate: (ids?: number[]) => call<CaptureEstimate>('capture:estimate', { ids }),
   /** Sends exactly the files an estimate priced (CaptureEstimate.ids). */
-  process: (ids: number[]) => call<{ approved: number }>('capture:process', { ids }),
+  process: (ids: number[], approvalToken: string) => call<{ approved: number }>('capture:process', { ids, approvalToken }),
   stop: () => call<{ stopped: number }>('capture:stop'),
   cancel: (id: number) => call<CaptureItemDto>('capture:cancel', { id }),
   retry: (id: number) => call<CaptureItemDto>('capture:retry', { id }),

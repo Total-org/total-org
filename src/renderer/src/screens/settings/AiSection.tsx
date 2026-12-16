@@ -8,7 +8,7 @@ import { translator } from '@shared/i18n'
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  aggregateUsage, aiModelIdSchema, formatMicroUsd, microToUsdText, parseUsdToMicro, type AiConnectionResult, type AiDraftDto, type AiModelPrice, type AiOutboundRow,
+  aggregateUsage, aiModelIdSchema, aiNoticeCurrent, formatMicroUsd, microToUsdText, parseUsdToMicro, type AiConnectionResult, type AiDraftDto, type AiModelPrice, type AiOutboundRow,
   type AiSettingsView, type AiUsageAggregate, type AiUsageRow
 } from '@shared/ai'
 import { formatPaise } from '@shared/money'
@@ -121,6 +121,8 @@ export function AiSection(): React.JSX.Element {
     )
   }
   const s = view.settings
+  const isCodex = view.provider.preset === 'codex'
+  const noticeCurrent = aiNoticeCurrent(s, view.provider.preset)
 
   return (
     <div className="flex flex-col gap-section" data-testid="settings-ai">
@@ -144,21 +146,25 @@ export function AiSection(): React.JSX.Element {
             <li>
               When you ask a question, this computer sends your question, the conversation so far, and the results of the reports the assistant
               looks up (for example a ledger statement or the profit and loss) to the AI service chosen below — now <strong data-testid="ai-notice-provider">{view.provider.label}</strong>
-              {view.provider.local ? ' (on this computer: nothing goes over the internet)' : <>, using <strong>your own API key</strong>. That service’s terms for API use apply</>}.
+              {isCodex
+                ? '. The Codex App Server runs on this Mac and sends these requests to OpenAI under your ChatGPT account. Your ChatGPT data controls and terms apply'
+                : view.provider.local ? ' (on this computer: nothing goes over the internet)' : <>, using <strong>your own API key</strong>. That service’s terms for API use apply</>}.
               {view.provider.preset === 'openai' && <> Requests ask OpenAI not to store the conversation (<span className="num">store: false</span>).</>}
             </li>
-            <li>Nothing else leaves this computer: no files, no backups, no other companies. Your books stay in this folder.</li>
+            <li>{isCodex
+              ? 'Total keeps your books and backups on this Mac. If you choose AI capture, Total may send extracted bill text or bank lines for analysis.'
+              : 'Nothing else leaves this computer: no files, no backups, no other companies. Your books stay in this folder.'}</li>
             <li>GSTINs, PANs and bank numbers are masked by default; you can also replace party names with aliases.</li>
             <li>The assistant can only read reports and prepare drafts. It cannot save, change or delete anything — you review and save drafts yourself.</li>
             <li>Every request is listed below in the outbound log (sizes, which reports, a fingerprint of exactly what was sent), with its cost.</li>
           </ul>
-          {s.noticeAcceptedAt ? (
+          {noticeCurrent && s.noticeAcceptedAt ? (
             <p className="text-hint text-muted" data-testid="ai-notice-accepted">
               Accepted {fmtAt(s.noticeAcceptedAt)}
               {s.noticeAcceptedBy ? ` by ${s.noticeAcceptedBy}` : ''}.
             </p>
           ) : (
-            <Button variant="primary" disabled={!isOwner || busy} onClick={() => void run(aiApi.acceptNotice, 'Data notice accepted')} data-testid="btn-ai-accept-notice">
+            <Button variant="primary" disabled={!isOwner || busy || serviceDirty} onClick={() => void run(() => aiApi.acceptNotice(view.provider.preset), 'Data notice accepted')} data-testid="btn-ai-accept-notice">
               I understand — accept
             </Button>
           )}
@@ -169,9 +175,9 @@ export function AiSection(): React.JSX.Element {
         <div className="flex flex-col gap-3">
           <Checkbox
             label="Turn the assistant on for this company"
-            hint={s.noticeAcceptedAt ? 'Off stops every request at once. Your conversations stay on this computer.' : 'Accept the data notice first.'}
+            hint={noticeCurrent ? 'Off stops every request at once. Total keeps a local copy of your conversations.' : 'Accept the data notice first.'}
             checked={s.enabled}
-            disabled={!isOwner || busy || !s.noticeAcceptedAt}
+            disabled={!isOwner || busy || (!noticeCurrent && !s.enabled) || serviceDirty}
             onChange={(v) => void run(() => aiApi.setSettings({ enabled: v }), v ? 'Assistant on' : 'Assistant off')}
             testId="input-ai-enabled"
           />
@@ -185,8 +191,8 @@ export function AiSection(): React.JSX.Element {
           This service can’t use Total’s tools: it can answer only from what the conversation shows — it can’t read your books or make drafts.
         </Banner>
       )}
-      <KeyPanel view={view} isOwner={isOwner} serviceDirty={serviceDirty} />
-      <ModelsPanel key={`${s.defaultModel}|${s.fastModel}`} view={view} isOwner={isOwner} />
+      <KeyPanel key={view.provider.preset} view={view} isOwner={isOwner} serviceDirty={serviceDirty} />
+      <ModelsPanel key={`${view.provider.preset}|${s.defaultModel}|${s.fastModel}|${s.terraModel ?? ''}|${s.deepModel ?? ''}`} view={view} isOwner={isOwner} />
 
       <Panel className="p-5">
         <h3 className="mb-2 text-detail font-semibold">Privacy</h3>
@@ -262,6 +268,7 @@ function KeyPanel({ view, isOwner, serviceDirty = false }: { view: AiSettingsVie
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [test, setTest] = useState<AiConnectionResult | null>(null)
+  const isCodex = view.provider.preset === 'codex'
 
   const { user } = useSession()
   const { data: canSet } = useQuery({ queryKey: ['aiKeyCanSet'], queryFn: aiApi.keyCanSet })
@@ -293,71 +300,77 @@ function KeyPanel({ view, isOwner, serviceDirty = false }: { view: AiSettingsVie
 
   return (
     <Panel className="p-5">
-      <h3 className="mb-1 text-detail font-semibold">{view.provider.label} API key</h3>
-      <p className="mb-3 text-body-sm text-muted">
-        {view.provider.needsKey ? '' : 'Optional for this service. '}Stored encrypted by your operating system’s keychain, outside every company file and backup, and used for all companies on this
-        computer (each service keeps its own key). It never leaves the app except to {view.provider.label}.
-        {view.provider.keyPage && <> Get one at <span className="num">{view.provider.keyPage}</span>.</>}
-      </p>
-      {!view.secureStorageAvailable && (
-        <Banner tone="warning" className="mb-3">
-          Secure storage is not available on this computer, so a key cannot be saved.
-        </Banner>
+      <h3 className="mb-1 text-detail font-semibold">{isCodex ? 'Codex connection' : `${view.provider.label} API key`}</h3>
+      {isCodex ? (
+        <p className="text-body-sm text-muted">Sign in with <code>codex login</code> in Terminal, then test the connection to load the models your account offers.</p>
+      ) : (
+        <>
+          <p className="mb-3 text-body-sm text-muted">
+            {view.provider.needsKey ? '' : 'Optional for this service. '}Stored encrypted by your operating system’s keychain, outside every company file and backup, and used for all companies on this
+            computer (each service keeps its own key). It never leaves the app except to {view.provider.label}.
+            {view.provider.keyPage && <> Get one at <span className="num">{view.provider.keyPage}</span>.</>}
+          </p>
+          {!view.secureStorageAvailable && (
+            <Banner tone="warning" className="mb-3">
+              Secure storage is not available on this computer, so a key cannot be saved.
+            </Banner>
+          )}
+          {serviceDirty && (
+            <Banner tone="info" className="mb-3" testId="ai-key-save-service-first">
+              Press “Use this service” above first; the key then goes with that service.
+            </Banner>
+          )}
+          {blocked && !serviceDirty && canSet && (
+            <Banner tone="info" className="mb-3" testId="ai-key-blocked">
+              {canSet.reason === 'owner_only'
+                ? 'Only the owner of this company can change the API key. Sign in as the owner to do it.'
+                : 'Another company on this computer has users, so the API key can only be changed from that company, by its owner. Open it and sign in there.'}
+            </Banner>
+          )}
+          <div className="flex items-end gap-2">
+            <Field label="API key" hint={view.keyPresent ? `A key is saved (${view.keyHint}). Type a new one to replace it.` : view.provider.preset === 'openai' ? 'Starts with sk-' : view.provider.needsKey ? 'Paste the key from the service' : 'Not needed for a service on this computer'}>
+              <TextInput
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                className="num"
+                value={key}
+                placeholder={view.keyPresent ? '••••••••••••' : view.provider.preset === 'openai' ? 'sk-…' : ''}
+                disabled={!isOwner || !!blocked || busy}
+                onChange={(e) => setKey(e.target.value)}
+                data-testid="input-ai-key"
+              />
+            </Field>
+            <Button
+              variant="primary"
+              disabled={!isOwner || !!blocked || busy || key.trim().length < 8}
+              onClick={async () => {
+                const confirmed = await confirmNoUsers()
+                if (confirmed === null) return
+                await act(async () => {
+                  await aiApi.setKey(key.trim(), confirmed, view.provider.preset)
+                  setKey('')
+                }, 'API key saved')
+              }}
+              data-testid="btn-ai-save-key"
+            >
+              Save key
+            </Button>
+            {view.keyPresent && (
+              <Button disabled={!isOwner || !!blocked || busy} onClick={async () => {
+                  const confirmed = await confirmNoUsers()
+                  if (confirmed === null) return
+                  await act(() => aiApi.clearKey(confirmed), 'API key removed')
+                }} data-testid="btn-ai-clear-key">
+                Remove
+              </Button>
+            )}
+          </div>
+        </>
       )}
-      {serviceDirty && (
-        <Banner tone="info" className="mb-3" testId="ai-key-save-service-first">
-          Press “Use this service” above first; the key then goes with that service.
-        </Banner>
-      )}
-      {blocked && !serviceDirty && canSet && (
-        <Banner tone="info" className="mb-3" testId="ai-key-blocked">
-          {canSet.reason === 'owner_only'
-            ? 'Only the owner of this company can change the API key. Sign in as the owner to do it.'
-            : 'Another company on this computer has users, so the API key can only be changed from that company, by its owner. Open it and sign in there.'}
-        </Banner>
-      )}
-      <div className="flex items-end gap-2">
-        <Field label="API key" hint={view.keyPresent ? `A key is saved (${view.keyHint}). Type a new one to replace it.` : view.provider.preset === 'openai' ? 'Starts with sk-' : view.provider.needsKey ? 'Paste the key from the service' : 'Not needed for a service on this computer'}>
-          <TextInput
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            className="num"
-            value={key}
-            placeholder={view.keyPresent ? '••••••••••••' : view.provider.preset === 'openai' ? 'sk-…' : ''}
-            disabled={!isOwner || !!blocked || busy}
-            onChange={(e) => setKey(e.target.value)}
-            data-testid="input-ai-key"
-          />
-        </Field>
-        <Button
-          variant="primary"
-          disabled={!isOwner || !!blocked || busy || key.trim().length < 8}
-          onClick={async () => {
-            const confirmed = await confirmNoUsers()
-            if (confirmed === null) return
-            await act(async () => {
-              await aiApi.setKey(key.trim(), confirmed, view.provider.preset)
-              setKey('')
-            }, 'API key saved')
-          }}
-          data-testid="btn-ai-save-key"
-        >
-          Save key
-        </Button>
-        {view.keyPresent && (
-          <Button disabled={!isOwner || !!blocked || busy} onClick={async () => {
-              const confirmed = await confirmNoUsers()
-              if (confirmed === null) return
-              await act(() => aiApi.clearKey(confirmed), 'API key removed')
-            }} data-testid="btn-ai-clear-key">
-            Remove
-          </Button>
-        )}
-      </div>
       <div className="mt-3 flex items-center gap-3">
         <Button
-          disabled={!isOwner || busy || (!view.keyPresent && !view.mock && view.provider.needsKey)}
+          disabled={!isOwner || busy || serviceDirty || (!view.keyPresent && !view.mock && view.provider.needsKey)}
           loading={busy && test === null}
           onClick={async () => {
             setBusy(true)
@@ -398,7 +411,7 @@ function KeyPanel({ view, isOwner, serviceDirty = false }: { view: AiSettingsVie
       </div>
       {test?.ok && test.models.length > 0 && (
         <details className="mt-2 text-caption text-muted">
-          <summary className="cursor-pointer">Models this key can use</summary>
+          <summary className="cursor-pointer">{isCodex ? 'Models your Codex account offers' : 'Models this key can use'}</summary>
           <p className="num mt-1 leading-relaxed">{test.models.join(', ')}</p>
         </details>
       )}
@@ -411,13 +424,15 @@ function ModelsPanel({ view, isOwner }: { view: AiSettingsView; isOwner: boolean
   const toast = useToasts()
   const queryClient = useQueryClient()
   const s = view.settings
+  const isCodex = view.provider.preset === 'codex'
+  const handoffs = isCodex ? [s.terraModel, s.deepModel].filter((model): model is string => !!model && model !== s.defaultModel) : []
   const [def, setDef] = useState(s.defaultModel)
   const [fast, setFast] = useState(s.fastModel)
-  const [prices, setPrices] = useState<Record<string, Record<keyof AiModelPrice, string>>>(() => priceText(s.prices, [s.defaultModel, s.fastModel]))
+  const [prices, setPrices] = useState<Record<string, Record<keyof AiModelPrice, string>>>(() => priceText(s.prices, [s.defaultModel, s.fastModel, ...handoffs]))
   const [busy, setBusy] = useState(false)
   const defErr = def.trim() === '' ? 'Pick or type a model' : aiModelIdSchema.safeParse(def).success ? undefined : 'Letters, digits and . _ : - / only'
   const fastErr = fast.trim() === '' ? undefined : aiModelIdSchema.safeParse(fast).success ? undefined : 'Letters, digits and . _ : - / only'
-  const models = [...new Set([def.trim(), fast.trim()].filter(Boolean))]
+  const models = [...new Set([def.trim(), fast.trim(), ...handoffs].filter(Boolean))]
   const priceErrors = models.flatMap((m) =>
     (['inputPerM', 'cachedInputPerM', 'outputPerM'] as const).filter((k) => parseUsdToMicro(prices[m]?.[k] ?? '') === undefined).map((k) => `${m} ${k}`)
   )
@@ -460,8 +475,9 @@ function ModelsPanel({ view, isOwner }: { view: AiSettingsView; isOwner: boolean
     <Panel className="p-5">
       <h3 className="mb-1 text-detail font-semibold">Models and prices</h3>
       <p className="mb-3 text-body-sm text-muted">
-        Test connection lists the models this service offers and, when none is set yet (or the one set is not offered), picks the newest chat
-        model for you. A service that lists none (some local servers): type the model id. Prices are yours to fill in (US dollars per million
+        {isCodex ? 'Test connection picks the latest available models in each family. Luna starts each request when available and can hand off once if the work needs deeper analysis. ' :
+          'Test connection lists the models this service offers and, when none is set yet (or the one set is not offered), picks the newest chat model for you. A service that lists none (some local servers): type the model id. '}
+        Prices are yours to fill in (US dollars per million
         tokens, from the service’s pricing page); without them the cost column shows “—” (not priced). A model on this computer costs nothing.
       </p>
       <div className="grid grid-cols-2 gap-3">
@@ -472,6 +488,7 @@ function ModelsPanel({ view, isOwner }: { view: AiSettingsView; isOwner: boolean
           <TextInput className="num" list="ai-models" value={fast} disabled={!isOwner || busy} onChange={(e) => setFast(e.target.value)} data-testid="input-ai-fast-model" />
         </Field>
       </div>
+      {handoffs.length > 0 && <p className="mt-2 text-body-sm text-muted">Models available for handoff <span className="num">{handoffs.join(' · ')}</span></p>}
       <table className="mt-4 w-full text-body-sm">
         <thead>
           <tr className="text-left text-caption text-muted">

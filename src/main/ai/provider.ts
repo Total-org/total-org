@@ -48,7 +48,7 @@ export interface OpenAiProviderOptions {
   apiKey: string
   baseURL?: string
   /** 'responses' (OpenAI, the default) or 'chat' (Chat Completions — every other endpoint). */
-  api?: AiApiStyle
+  api?: Exclude<AiApiStyle, 'codex'>
   /** Logged as the provider of each call (usage rows, outbound log). Default 'openai'. */
   name?: string
   /** What the endpoint can do; a request needing more is refused before it is sent. Default: all. */
@@ -293,7 +293,7 @@ class IdleTimeout extends Error {}
 
 export class OpenAiProvider implements AiProvider {
   readonly name: string
-  readonly api: AiApiStyle
+  readonly api: Exclude<AiApiStyle, 'codex'>
   readonly capabilities: AiCapabilities
   readonly free: boolean
   private readonly headerValues: string[]
@@ -577,6 +577,7 @@ export const NO_KEY = 'not-needed'
 
 /** The client for the chosen preset (shared/aiProviders.ts `resolveAiProvider`). */
 export function createProvider(p: ResolvedAiProvider, apiKey: string | null, headers: Record<string, string> = {}, extra: Partial<OpenAiProviderOptions> = {}): OpenAiProvider {
+  if (p.api === 'codex') throw new Error('Codex needs the App Server adapter')
   if (p.needsKey && !apiKey) throw new Error(`No API key for ${p.label} — add one in Settings → AI`)
   if (!p.baseUrl) throw new Error('Type the address of the AI service in Settings → AI')
   return new OpenAiProvider({

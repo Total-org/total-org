@@ -118,6 +118,7 @@ describe('the company list screen', () => {
     const positions = names.map((n) => document.body.innerHTML.indexOf(n.replace('&', '&amp;')))
     expect([...positions].sort((a, b) => a - b)).toEqual(positions)
     expect(screen.getByTestId('btn-company-setup').className).not.toMatch(/primary/)
+    expect(screen.getByRole('button', { name: 'Create company' })).toBe(screen.getByTestId('btn-company-setup'))
     // Five companies: no filter box yet (it comes with the sixth).
     expect(screen.queryByTestId('input-company-filter')).toBeNull()
   })

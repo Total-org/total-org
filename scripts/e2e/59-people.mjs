@@ -1,5 +1,5 @@
 // Scenario 59 — WP 9.8 People (simple mode).
-//   1. A wizard company (trader, no GST, no stock): two customers with credit bills — Ramesh with
+//   1. A wizard company (services, no GST, no stock): two customers with credit bills — Ramesh with
 //      one bill 40 days old (late, 15 days to pay) and one 2 days old; Sita with one 3 days old —
 //      and a supplier, Bharat Steel (7 days to pay), with a bill 20 days old.
 //   2. People → Customers and suppliers: the list shows who owes what and who is late; its totals
@@ -58,15 +58,12 @@ await scenario('59-people', async (h) => {
   await attached(h, '[data-testid="setup-wizard"]')
   await h.fill('setup-name', 'Sharma Traders')
   await h.click('setup-next')
-  await h.click('setup-type-trader')
+  await h.click('setup-type-services')
   await h.click('setup-next')
   await h.click('setup-gst-no')
   await h.click('setup-next')
-  await h.click('setup-stock-no')
-  await h.click('setup-next')
   // WP 7.4: the oldest bill is 40 days old — the books begin early enough to hold it.
   await h.pickSetupStart(40)
-  await h.click('setup-fresh-new')
   await h.click('setup-next')
   await h.click('setup-finish')
   await h.waitScreen('gateway', 30000)

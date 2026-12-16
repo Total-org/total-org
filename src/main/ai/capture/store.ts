@@ -9,7 +9,7 @@ import { inspectDocument } from './prepare'
 
 interface Row {
   id: number; kind: string; file_name: string; mime: string; size: number; sha256: string; stored_path: string; pages: number; text_layer: number
-  origin: CaptureOrigin; status: CaptureStatus; error: string | null; attempts: number; added_by: string | null; approved_by: string | null
+  origin: CaptureOrigin; status: CaptureStatus; error: string | null; attempts: number; added_by: string | null; approved_by: string | null; approval_scope: string | null
   extraction_json: string | null; review_json: string | null; mapping_json: string | null; supplier_name: string | null; supplier_ledger_id: number | null
   invoice_no: string | null; invoice_date: string | null; total: number | null; duplicate_kind: 'same_invoice' | 'same_amount' | null
   duplicate_voucher_id: number | null; draft_id: number | null; voucher_id: number | null; cost_micro_usd: number | null; created_at: string; updated_at: string
@@ -19,6 +19,7 @@ export interface CaptureItemRow extends CaptureItemDto {
   sha256: string
   storedPath: string
   approvedBy: string | null
+  approvalScope: string | null
   extractionJson: string | null
 }
 
@@ -38,13 +39,13 @@ function toItem(r: Row): CaptureItemRow {
     invoiceDate: r.invoice_date, total: r.total, duplicateKind: r.duplicate_kind, duplicateVoucherId: r.duplicate_voucher_id, draftId: r.draft_id,
     voucherId: r.voucher_id, costMicroUsd: r.cost_micro_usd, createdAt: r.created_at, updatedAt: r.updated_at,
     review: parse<CaptureReview>(r.review_json), mapping: parse<CaptureMapping>(r.mapping_json),
-    sha256: r.sha256, storedPath: r.stored_path, approvedBy: r.approved_by, extractionJson: r.extraction_json
+    sha256: r.sha256, storedPath: r.stored_path, approvedBy: r.approved_by, approvalScope: r.approval_scope, extractionJson: r.extraction_json
   }
 }
 
 /** The renderer's view (no hash / path / raw extraction). */
 export function toCaptureDto(i: CaptureItemRow): CaptureItemDto {
-  const { sha256: _s, storedPath: _p, approvedBy: _a, extractionJson: _e, ...dto } = i
+  const { sha256: _s, storedPath: _p, approvedBy: _a, approvalScope: _approval, extractionJson: _e, ...dto } = i
   return dto
 }
 
@@ -79,6 +80,7 @@ export interface ItemPatch {
   error?: string | null
   attempts?: number
   approvedBy?: string | null
+  approvalScope?: string | null
   extractionJson?: string | null
   review?: CaptureReview | null
   mapping?: CaptureMapping | null
@@ -95,7 +97,7 @@ export interface ItemPatch {
 }
 
 const COLS: Record<keyof ItemPatch, string> = {
-  status: 'status', error: 'error', attempts: 'attempts', approvedBy: 'approved_by', extractionJson: 'extraction_json', review: 'review_json', mapping: 'mapping_json',
+  status: 'status', error: 'error', attempts: 'attempts', approvedBy: 'approved_by', approvalScope: 'approval_scope', extractionJson: 'extraction_json', review: 'review_json', mapping: 'mapping_json',
   supplierName: 'supplier_name', supplierLedgerId: 'supplier_ledger_id', invoiceNo: 'invoice_no', invoiceDate: 'invoice_date', total: 'total',
   duplicateKind: 'duplicate_kind', duplicateVoucherId: 'duplicate_voucher_id', draftId: 'draft_id', voucherId: 'voucher_id', costMicroUsd: 'cost_micro_usd'
 }

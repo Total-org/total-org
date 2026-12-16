@@ -117,7 +117,7 @@ export function ProviderCard({
       <h2 className="mb-2 text-detail font-semibold text-ink">{t('simple.ai.provider.title')}</h2>
       <p className="mb-3 text-small text-muted">{t('simple.ai.provider.what')}</p>
       <div role="radiogroup" aria-label={t('simple.ai.provider.title')} className="flex flex-wrap gap-2">
-        {AI_PRESET_IDS.map((id) => (
+        {AI_PRESET_IDS.filter((id) => id !== 'codex' || p.codexAvailable || p.preset === 'codex').map((id) => (
           <button
             key={id}
             type="button"

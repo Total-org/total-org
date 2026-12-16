@@ -1,20 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
-import { hasStoredLanguage, osLanguage, useLanguage, useLanguagePending, useT } from '../lib/i18n'
-import { Button, Segmented } from '../components/ui'
-import { LANGUAGES, languagePickerLabel, type Language } from '@shared/i18n'
+import { hasStoredLanguage, osLanguage, useLanguage, useT } from '../lib/i18n'
+import { Button } from '../components/ui'
+import { isAnyModalOpen } from '../components/kit/layers'
 import { SimpleKitLabels } from './kitLabels'
 import { TotalLogo } from '../components/TotalLogo'
 import { handleRadioArrows, syncRovingRadios, useRovingRadios } from '../lib/simpleKeys'
 import { todayISO } from '@shared/dates'
-import { PRESETS } from '@shared/simple/presets'
 import {
   SETUP_STEPS, emptySetupDraft, setupPayload, setupStepErrors, type SetupDraft, type SetupErrorKey, type SetupStep, type SimpleSetupInput
 } from '@shared/simple/setup'
-import { BusinessStep, GstStep, StartStep, StockStep, TallyStep, TypeStep } from './SetupSteps'
+import { BusinessStep, GstStep, StartStep, TallyStep, TypeStep } from './SetupSteps'
 
 /**
  * WP 8.3 (plan 2026-10-13 §4): the plain-language setup wizard — the first-run company creation.
- * Name + state, business type, GST, stock, when to start (and fresh vs continuing), then
+ * Name + state, business type, GST, start date, then
  * "Coming from Tally?". Each step checks its own answers (shared/simple/setup.ts) and shows the
  * problem under the field; Finish sends one `simple:setup` (services/companySetup.ts). The
  * accountant ways in stay on the same screen: "New company (full form)", the sample data in the
@@ -27,7 +26,7 @@ export interface SetupWizardProps {
   onFullForm: () => void
   onSampleFull: () => void
   onImportBackup: () => void
-  /** Back to the company list (only when there is one). */
+  /** Return to the company list. */
   onCancel?: () => void
   sampleLoading?: boolean
   /** For tests. */
@@ -38,24 +37,19 @@ export function SetupWizard({
   onFinish, onSample, onFullForm, onSampleFull, onImportBackup, onCancel, sampleLoading = false, today = todayISO()
 }: SetupWizardProps): React.JSX.Element {
   const t = useT()
-  // WP 10.4: the language is asked FIRST (top of the first step) and applies at once — the
-  // wizard re-renders in it. Nothing chosen on this Mac yet + a Hindi OS → Hindi to start with.
+  // Use the current language choice or the OS suggestion on first run.
   const [language, setLanguage] = useLanguage()
-  const languagePending = useLanguagePending()
   useEffect(() => {
     if (hasStoredLanguage()) return
     const os = osLanguage()
     if (os) setLanguage(os)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on mount only
   }, [])
-  const languageName = (v: Language): string =>
-    languagePickerLabel(v, v === 'hi' ? t('simple.looks.lang.hi') : v === 'hinglish' ? t('simple.looks.lang.hinglish') : t('simple.looks.lang.en'), t)
   const [draft, setDraft] = useState<SetupDraft>(emptySetupDraft)
   const [stepIdx, setStepIdx] = useState(0)
   const [errors, setErrors] = useState<Partial<Record<keyof SetupDraft, SetupErrorKey>>>({})
   const [tally, setTally] = useState(false)
   const [moreWays, setMoreWays] = useState(false)
-  const [accountant, setAccountant] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const step: SetupStep = SETUP_STEPS[stepIdx]!
@@ -77,6 +71,17 @@ export function SetupWizard({
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
+  useEffect(() => {
+    if (!onCancel) return
+    const onEscape = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || isAnyModalOpen()) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (!busy && !sampleLoading) onCancel()
+    }
+    window.addEventListener('keydown', onEscape, true)
+    return () => window.removeEventListener('keydown', onEscape, true)
+  }, [onCancel, busy, sampleLoading])
   useRovingRadios(true)
   // WP 10.5: Next / Back moves the keyboard to the new step's first question (not back to the
   // top of the page), so the wizard runs by keyboard alone.
@@ -94,12 +99,7 @@ export function SetupWizard({
   }, [stepIdx])
 
   const set = (patch: Partial<SetupDraft>): void => {
-    setDraft((d) => {
-      const next = { ...d, ...patch }
-      // The stock question starts from the preset's usual answer (the user decides).
-      if (patch.businessType && d.stock == null) next.stock = PRESETS[patch.businessType].stockDefault
-      return next
-    })
+    setDraft((d) => ({ ...d, ...patch }))
     // A fixed field's message goes as soon as it is touched.
     setErrors((e) => {
       const n = { ...e }
@@ -123,7 +123,7 @@ export function SetupWizard({
     setBusy(true)
     setFailure(null)
     try {
-      await onFinish(setupPayload(draft, today, accountant ? 'accountant' : 'simple', tally, language), { tally })
+      await onFinish(setupPayload(draft, today, 'simple', tally, language), { tally })
     } catch (err) {
       setFailure((err as Error).message)
       setBusy(false)
@@ -139,7 +139,12 @@ export function SetupWizard({
   const props = { draft, set, errors, today }
   return (
     <SimpleKitLabels on>
-    <div className="w-full max-w-2xl" data-testid="setup-wizard" data-step={step} lang={language === 'hi' ? 'hi' : 'en'}>
+    <div
+      className="w-full max-w-2xl"
+      data-testid="setup-wizard"
+      data-step={step}
+      lang={language === 'hi' ? 'hi' : 'en'}
+    >
       {/* Audit 2 UX2-4: the first-run page has landmarks — the title is the banner, the rest the main part. */}
       <header className="mb-6 flex items-center gap-3">
         <TotalLogo size={44} />
@@ -162,19 +167,6 @@ export function SetupWizard({
           </div>
         </div>
 
-        {stepIdx === 0 && (
-          <div className="mb-5 border-b border-line pb-4" data-testid="setup-language">
-            <p className="mb-1.5 text-body font-semibold text-ink">{t('simple.setup.language')}</p>
-            <Segmented label={t('simple.setup.language')} options={LANGUAGES.map((value) => ({ value, label: languageName(value) }))} value={language} onChange={setLanguage} testId="setup-language" />
-            <p className="mt-1.5 text-hint text-muted">{t('simple.setup.languageHint')}</p>
-            {languagePending && (
-              <p role="status" className="mt-1 text-hint text-muted" data-testid="language-loading">
-                {t('simple.looks.languageLoading')}
-              </p>
-            )}
-          </div>
-        )}
-
         <form
           ref={formRef}
           onSubmit={(e) => {
@@ -185,9 +177,8 @@ export function SetupWizard({
           {step === 'business' && <BusinessStep {...props} />}
           {step === 'type' && <TypeStep {...props} />}
           {step === 'gst' && <GstStep {...props} />}
-          {step === 'stock' && <StockStep {...props} />}
           {step === 'start' && <StartStep {...props} />}
-          {step === 'tally' && <TallyStep {...props} tally={tally} setTally={setTally} accountant={accountant} setAccountant={setAccountant} />}
+          {step === 'tally' && <TallyStep {...props} tally={tally} setTally={setTally} onEdit={() => { setFailure(null); setStepIdx(0) }} disabled={busy} />}
 
           {failure && (
             <p role="alert" className="mt-4 rounded-md border border-danger/50 px-3 py-2 text-small text-danger" data-testid="setup-failure">
@@ -197,7 +188,7 @@ export function SetupWizard({
 
           <div className="mt-6 flex items-center justify-between">
             {stepIdx > 0 || onCancel ? (
-              <Button type="button" variant="ghost" data-testid="setup-back" onClick={back} disabled={busy}>
+              <Button type="button" variant="ghost" className="bg-panel2 text-ink hover:bg-line/60" data-testid="setup-back" onClick={back} disabled={busy}>
                 {stepIdx === 0 ? t('common.cancel') : t('common.back')}
               </Button>
             ) : (

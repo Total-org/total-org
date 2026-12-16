@@ -261,8 +261,7 @@ export function CaptureScreen(): React.JSX.Element {
           onClose={() => setEstimate(null)}
           onConfirm={() => {
             setEstimate(null)
-            const ids = estimate.ids
-            void act(() => captureApi.process(ids), 'Sending — one file at a time')
+            void act(() => captureApi.process(estimate.ids, estimate.approvalToken), 'Sending — one file at a time')
           }}
         />
       )}

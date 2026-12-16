@@ -449,13 +449,13 @@ export const AUDIT_COVERAGE: Record<string, AuditCoverage> = {
   'payroll:payslip': EXPORT,
 
   // ---------- AI agent (WP 5.1) — conversations are not books; settings, drafts and deletions are audited ----------
-  'ai:settings:set': a('ai_settings'),
+  'ai:settings:set': a('ai_settings', 'capture_item'),
   'ai:notice:accept': a('ai_settings'),
   'ai:key:canSet': r('says whether this company may change the shared API key; writes nothing'),
-  'ai:key:set': a('ai_settings'),
-  'ai:key:clear': a('ai_settings'),
+  'ai:key:set': a('ai_settings', 'capture_item'),
+  'ai:key:clear': a('ai_settings', 'capture_item'),
   'ai:testConnection': a('ai_settings'),
-  'ai:provider:set': a('ai_settings'),
+  'ai:provider:set': a('ai_settings', 'capture_item'),
   'ai:thread:delete': a('ai_thread'),
   // Viewer-level, listed anyway: a question writes only the AI tables (thread, messages, usage,
   // outbound log) — never the books — and audits any draft a draft tool creates.

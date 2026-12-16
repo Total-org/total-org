@@ -4,7 +4,7 @@
 
 ## What this is
 
-Fully offline accounting app for Indian businesses — shop owners (simple mode) and their accountants / CAs (accountant mode) — on macOS first (Windows CI-tested). Electron + React + TypeScript + SQLite (better-sqlite3-multiple-ciphers): double-entry books, GST returns + e-invoice / e-way, invoice PDFs, inventory / manufacturing, banking reconciliation, Tally import, an optional AI bookkeeper (bring your own key) and a sandbox-only GST gateway. User data: one SQLite DB per company under `~/Documents/total/`. Marketing site: `site/` (Next.js 16, Vercel, root directory `site`). Public repo `Total-org/total-org`. The road to 1.0 is `docs/plan/upgrade-plan.md`; the latest audit is `docs/audit/2026-11-audit.md`.
+Fully offline accounting app for Indian businesses — shop owners (simple mode) and their accountants / CAs (accountant mode) — on macOS first (Windows CI-tested). Electron + React + TypeScript + SQLite (better-sqlite3-multiple-ciphers): double-entry books, GST returns + e-invoice / e-way, invoice PDFs, inventory / manufacturing, banking reconciliation, Tally import, an optional AI bookkeeper (API key, local model, or Codex in macOS development) and a sandbox-only GST gateway. User data: one SQLite DB per company under `~/Documents/total/`. Marketing site: `site/` (Next.js 16, Vercel, root directory `site`). Public repo `Total-org/total-org`. The road to 1.0 is `docs/plan/upgrade-plan.md`; the latest audit is `docs/audit/2026-11-audit.md`.
 
 ## Working here
 

@@ -15,7 +15,7 @@
  */
 import { z } from 'zod'
 
-export const AI_PRESET_IDS = ['openai', 'openrouter', 'groq', 'gemini', 'ollama', 'lmstudio', 'custom'] as const
+export const AI_PRESET_IDS = ['openai', 'codex', 'openrouter', 'groq', 'gemini', 'ollama', 'lmstudio', 'custom'] as const
 export type AiPresetId = (typeof AI_PRESET_IDS)[number]
 
 /** What an endpoint can do. False = Total does not ask it for that and says so in plain words. */
@@ -32,8 +32,8 @@ export interface AiCapabilities {
 
 export const AI_CAPABILITY_KEYS = ['tools', 'structured', 'images', 'files'] as const satisfies readonly (keyof AiCapabilities)[]
 
-/** 'responses' = OpenAI's Responses API; 'chat' = Chat Completions, what every compatible server speaks. */
-export type AiApiStyle = 'responses' | 'chat'
+/** HTTP API styles, plus the local Codex App Server's stdio transport. */
+export type AiApiStyle = 'responses' | 'chat' | 'codex'
 
 export interface AiPreset {
   id: AiPresetId
@@ -62,6 +62,10 @@ export const AI_ALL_CAPABILITIES: AiCapabilities = { tools: true, structured: tr
 
 export const AI_PRESETS: Record<AiPresetId, AiPreset> = {
   openai: { id: 'openai', label: 'OpenAI', baseUrl: '', api: 'responses', local: false, needsKey: true, editableUrl: false, headers: false, caps: AI_ALL_CAPABILITIES, keyPage: 'platform.openai.com/api-keys' },
+  codex: {
+    id: 'codex', label: 'Codex (ChatGPT)', baseUrl: '', api: 'codex', local: false, needsKey: false, editableUrl: false, headers: false,
+    caps: { tools: true, structured: true, images: false, files: false }, keyPage: null
+  },
   openrouter: {
     id: 'openrouter', label: 'OpenRouter', baseUrl: '', api: 'chat', local: false, needsKey: true, editableUrl: false, headers: true,
     caps: { tools: true, structured: true, images: true, files: true }, keyPage: 'openrouter.ai/keys'
@@ -113,6 +117,8 @@ export interface ResolvedAiProvider {
 
 /** What the renderer sees: the choice, its effect, and header NAMES only (values stay in main). */
 export interface AiProviderView extends ResolvedAiProvider {
+  /** The local development launch enabled the Codex adapter. */
+  codexAvailable: boolean
   /** The stored base URL override (editable presets), null = the preset's own. */
   baseUrlOverride: string | null
   headerNames: string[]
@@ -269,7 +275,7 @@ export function capabilityRefusal(message: string): AiCapabilityNeed | null {
 // ---------- the model pick (moved from simple/aiPlain.ts, re-exported there) ----------
 
 /** Model ids that are not chat models (embeddings, speech, images, moderation …). */
-const NOT_CHAT = /(embed|whisper|tts|audio|speech|transcri|dall-?e|image|imagen|veo|moderation|realtime|search|computer-use|instruct|babbage|davinci|codex|guard|rerank|\baqa\b|compound)/i
+const NOT_CHAT = /(embed|whisper|tts|audio|speech|transcri|dall-?e|image|imagen|veo|moderation|realtime|search|computer-use|instruct|babbage|davinci|guard|rerank|\baqa\b|compound)/i
 /** Small / quick variants — good for the fast model, not the default. */
 /** Matched on whole segments of the id ("gemini" is not "mini"; "llama-3.1-8b" is small). */
 const SMALL = /(^|[-_:/.])(mini|nano|luna|lite|small|fast|haiku|flash|flash-lite|instant|[1-8](\.\d)?b)($|[-_:/.])/i
@@ -304,7 +310,7 @@ function familyOf(id: string): string {
  *  compared within a family — gemma 3 is not "newer" than gemini 2.5), newest version, then by
  *  name (stable). */
 export function rankModels(models: readonly string[], small: boolean): string[] {
-  const chat = models.filter((m) => !NOT_CHAT.test(m))
+  const chat = models.filter((m) => !NOT_CHAT.test(m) && !/codex/i.test(m))
   const freq = new Map<string, number>()
   for (const m of chat) freq.set(familyOf(m), (freq.get(familyOf(m)) ?? 0) + 1)
   return chat
@@ -328,11 +334,31 @@ export function rankModels(models: readonly string[], small: boolean): string[] 
 export interface ModelPick {
   defaultModel: string
   fastModel: string
+  /** Codex only. Null means no Terra model was offered. */
+  terraModel?: string | null
+  /** Codex only. Null means no Sol model was offered. */
+  deepModel?: string | null
   /** Either differs from the current settings (the screen saves it). */
   changed: boolean
   /** The default model is one the key's list offers. False = the list had no chat model (or was
    *  empty): the current ids are kept, unverified, and the screen says so — never a guess. */
   found: boolean
+}
+
+export function codexModelFamily(model: string | null | undefined): 'luna' | 'terra' | 'sol' | null {
+  const family = /^gpt-\d+(?:\.\d+)*-(luna|terra|sol)(?:-\d{4}-\d{2}-\d{2})?$/.exec(model ?? '')?.[1]
+  return family === 'luna' || family === 'terra' || family === 'sol' ? family : null
+}
+
+export function isCodexRoutineModel(model: string): boolean {
+  const family = codexModelFamily(model)
+  return family === 'luna' || family === 'terra'
+}
+
+function newestCodexModel(models: readonly string[], family: 'luna' | 'terra' | 'sol'): string | null {
+  return models.filter((model) => codexModelFamily(model) === family).sort((a, b) =>
+    compareVersions(versionOf(b), versionOf(a)) || Number(DATED.test(a)) - Number(DATED.test(b)) || b.localeCompare(a)
+  )[0] ?? null
 }
 
 /**
@@ -341,9 +367,24 @@ export interface ModelPick {
  * for the fast model (else the default). An empty list keeps the current ids (nothing to pick from;
  * the user types one).
  */
-export function pickModels(models: readonly string[], current: { defaultModel: string; fastModel: string }): ModelPick {
+export function pickModels(
+  models: readonly string[],
+  current: { defaultModel: string; fastModel: string; terraModel?: string | null; deepModel?: string | null },
+  codex = false
+): ModelPick {
   const keep = { defaultModel: current.defaultModel, fastModel: current.fastModel, changed: false, found: false }
   if (models.length === 0) return keep
+  if (codex) {
+    const terraModel = newestCodexModel(models, 'terra')
+    const defaultModel = newestCodexModel(models, 'luna') ?? terraModel
+    if (!defaultModel) return keep
+    const deepModel = newestCodexModel(models, 'sol')
+    return {
+      defaultModel, fastModel: defaultModel, terraModel, deepModel, found: true,
+      changed: defaultModel !== current.defaultModel || defaultModel !== current.fastModel ||
+        terraModel !== (current.terraModel ?? null) || deepModel !== (current.deepModel ?? null)
+    }
+  }
   const big = rankModels(models, false)
   const small = rankModels(models, true)
   // Never fall back to any listed id (an embedding or speech model would be "picked").
@@ -356,5 +397,5 @@ export function pickModels(models: readonly string[], current: { defaultModel: s
 /** The view of a stored choice without any secret (tests, and a renderer fallback). */
 export function providerViewOf(s: AiProviderSettings = DEFAULT_AI_PROVIDER, key: { present: boolean; hint: string | null } = { present: false, hint: null }): AiProviderView {
   const { urlProblem, ...resolved } = resolveAiProvider(s)
-  return { ...resolved, baseUrlOverride: s.baseUrl, headerNames: [], keyPresent: key.present, keyHint: key.hint, urlProblem }
+  return { ...resolved, codexAvailable: false, baseUrlOverride: s.baseUrl, headerNames: [], keyPresent: key.present, keyHint: key.hint, urlProblem }
 }

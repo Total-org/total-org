@@ -24,12 +24,12 @@ import { currentProvider } from '../providerConfig'
 import { unreadableItems } from './estimate'
 import { buildProvider, defaultProviderFactory, settingsView, type ProviderFactory } from '../ipc'
 import type { AiProvider } from '../types'
-import { captureFilesDir, captureInboxDir, deleteCaptureFile } from './files'
+import { captureFilesDir, captureInboxDir, deleteCaptureFile, sha256Of } from './files'
 import { addCaptureFile, fileStillUsed, getItem, listItems, patchItem, recoverQueue, removeItem, toCaptureDto, type CaptureItemRow } from './store'
 import { captureRunner, redraft, type CaptureEnv } from './runner'
 import { estimateCapture } from './estimate'
 import { acceptCategories, categoriseStatement } from './bankCategorise'
-import { residualAsker } from './bankCategoriseAi'
+import { residualAsker, stopBankAi } from './bankCategoriseAi'
 import { syncCaptureWatcher } from './watcher'
 import type { ImageConverter } from './prepare'
 import { loadHsnIndex } from '../../hsnMaster'
@@ -66,6 +66,10 @@ export const electronImages: ImageConverter = (bytes, mime) => {
 /** Starts the runner for the open company (set by registerCaptureIpc). */
 let kickCurrent: (() => void) | null = null
 
+function approvalToken(env: CaptureEnv, ids: number[]): string {
+  return sha256Of(Buffer.from(JSON.stringify([env.slug, env.approvalScope(), ids])))
+}
+
 export function registerCaptureIpc(handle: Handle, deps: CaptureIpcDeps): void {
   const factory = deps.providerFactory ?? defaultProviderFactory
   const db = (): DB => deps.company().db
@@ -76,6 +80,11 @@ export function registerCaptureIpc(handle: Handle, deps: CaptureIpcDeps): void {
       db: c.db, company: c.info, slug: c.slug, filesDir: captureFilesDir(companyDir(c.slug)),
       provider: () => buildProvider(factory, deps.secrets(), deps.mock()),
       settings: (): AiSettings => getAiSettings(c.db),
+      approvalScope: () => {
+        const { resolved } = currentProvider(deps.secrets())
+        const s = getAiSettings(c.db)
+        return JSON.stringify([resolved.preset, resolved.baseUrl, resolved.caps, deps.mock(), s.defaultModel, s.privacy])
+      },
       blocker: () => settingsView(getAiSettings(c.db), deps.secrets(), deps.mock()).blocker,
       images: deps.images ?? electronImages,
       today: () => todayISO()
@@ -138,25 +147,28 @@ export function registerCaptureIpc(handle: Handle, deps: CaptureIpcDeps): void {
     const { ids } = captureIdsSchema.parse(p ?? {})
     const s = getAiSettings(db())
     const items = listItems(db()).filter((i) => i.status === 'queued' && (!ids?.length || ids.includes(i.id)))
+    const itemIds = items.map((i) => i.id)
     const current = currentProvider(deps.secrets())
     const e = estimateCapture(items, s.prices[s.defaultModel])
     // A model on this computer costs nothing.
     if (current.resolved.local && !deps.mock()) e.costMicroUsd = 0
     return {
-      items: items.length, ids: items.map((i) => i.id), ...e, model: s.defaultModel, blocker: env().blocker(), maskIds: s.privacy.maskIds, pseudonymise: s.privacy.pseudonymiseParties,
+      items: items.length, ids: itemIds, approvalToken: approvalToken(env(), itemIds), ...e, model: s.defaultModel, blocker: env().blocker(), maskIds: s.privacy.maskIds, pseudonymise: s.privacy.pseudonymiseParties,
       cannotRead: deps.mock() ? null : unreadableItems(items, current.resolved.caps)
     }
   }, 'viewer')
   handle('capture:process', (p) => {
-    const { ids } = captureProcessSchema.parse(p)
+    const { ids, approvalToken: approved } = captureProcessSchema.parse(p)
     const e = env()
+    if (approved !== approvalToken(e, ids)) throw new Error('The AI service or its settings changed. Review the estimate again.')
     const blocker = e.blocker()
     if (blocker) throw new Error(`${blocker} — the files stay in the queue until then`)
     const items = listItems(db()).filter((i) => i.status === 'queued' && ids.includes(i.id))
     const user = deps.session().name
     const s = e.settings()
+    const approvalScope = e.approvalScope()
     db().transaction(() => {
-      for (const it of items) patchItem(db(), it.id, { status: 'pending', approvedBy: user, error: null }, true)
+      for (const it of items) patchItem(db(), it.id, { status: 'pending', approvedBy: user, approvalScope, error: null }, true)
       // What the user agreed to send under: the items and the masking in force at approval.
       writeAudit(db(), 'capture_item', 0, 'update', null, { approved: items.map((i) => i.id), model: s.defaultModel, maskIds: s.privacy.maskIds, pseudonymise: s.privacy.pseudonymiseParties })
     })()
@@ -165,10 +177,7 @@ export function registerCaptureIpc(handle: Handle, deps: CaptureIpcDeps): void {
   })
   handle('capture:stop', () => {
     const c = deps.company()
-    const n = listItems(c.db).filter((i) => i.status === 'pending' || i.status === 'processing').length
-    captureRunner.stop(c.slug, c.db)
-    writeAudit(c.db, 'capture_item', 0, 'update', { queued: n }, { stopped: true, backToQueued: n })
-    return { stopped: n }
+    return { stopped: captureRunner.stop(c.slug, c.db) }
   })
   handle('capture:cancel', (p) => {
     const it = item(captureIdSchema.parse(p).id)
@@ -224,7 +233,7 @@ export function registerCaptureIpc(handle: Handle, deps: CaptureIpcDeps): void {
     const e = env()
     const ready = e.blocker() === null
     return categoriseStatement(
-      { db: e.db, today: e.today(), ask: ready ? residualAsker({ db: e.db, provider: e.provider, settings: e.settings(), today: e.today() }) : null },
+      { db: e.db, today: e.today(), ask: ready ? residualAsker({ db: e.db, provider: e.provider, settings: e.settings(), today: e.today() }, e.slug) : null },
       bankLedgerId,
       { lineIds, useAi }
     )
@@ -249,6 +258,7 @@ export function captureOnCompanyOpen(c: { slug: string; db: DB; usersExist: bool
 export function captureOnCompanyClose(): void {
   syncCaptureWatcher(null)
   captureRunner.stopAll()
+  stopBankAi()
 }
 
 /** For the sign-in path: resume approved work once the company is unlocked. */

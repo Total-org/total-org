@@ -54,7 +54,7 @@ beforeEach(() => {
     'capture:list': () => ({ items: QUEUE, running: false, blocker: null, inboxPath: '/data/companies/demo/capture-inbox' }),
     'capture:estimate': (p) => ({
       items: 1, ids: (p as { ids?: number[] })?.ids ?? [1], pages: 1, inputTokens: 1900, outputTokens: 1200, costMicroUsd: 13_400, model: 'gpt-6.1-sol', unmaskable: 0, blocker: null,
-      maskIds: true, pseudonymise: false
+      maskIds: true, pseudonymise: false, approvalToken: 'estimate-token'
     }),
     'capture:retry': () => item({ id: 3, status: 'queued' }),
     'capture:process': () => ({ approved: 1 }),
@@ -103,7 +103,7 @@ describe('Capture screen', () => {
     expect(screen.getByTestId('text-capture-privacy').textContent).toMatch(/masked; party names are sent as they are/)
     fireEvent.click(screen.getByTestId('btn-capture-confirm'))
     // Exactly the files the estimate priced — a file dropped meanwhile waits for its own estimate.
-    await waitFor(() => expect(calls('capture:process')).toEqual([{ ids: [1] }]))
+    await waitFor(() => expect(calls('capture:process')).toEqual([{ ids: [1], approvalToken: 'estimate-token' }]))
   })
 
   it('"Send again" re-queues and goes through the same estimate — nothing is sent before the confirm', async () => {
@@ -116,7 +116,7 @@ describe('Capture screen', () => {
     expect(calls('capture:estimate').at(-1)).toEqual({ ids: [3] })
     expect(calls('capture:process')).toEqual([])
     fireEvent.click(screen.getByTestId('btn-capture-confirm'))
-    await waitFor(() => expect(calls('capture:process')).toEqual([{ ids: [3] }]))
+    await waitFor(() => expect(calls('capture:process')).toEqual([{ ids: [3], approvalToken: 'estimate-token' }]))
   })
 
   it('the disclosure says when masking is off', async () => {

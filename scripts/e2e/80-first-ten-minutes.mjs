@@ -6,8 +6,7 @@
 //      zero, a real cost of goods and a profit for the year.
 //   3. Settings → Business details is a plain simple screen (UX-1): the sample's address is there,
 //      a changed phone number is saved to the business (company:current), no full-app hand-off.
-//   4. A new shop "starting fresh" (start date left alone → today; then the FY start picked, the
-//      audit's case): the empty Home's main action is "Make your first bill", its second the
+//   4. A new service business with today as its start date: the empty Home's main action is "Make your first bill", its second the
 //      business details (UX-15). After the first ₹500 + 18 % bill, Home's GST tile is the running
 //      month so far — ₹90, due the 20th of next month — and nothing nags about last month (UX-9).
 import { scenario, assert, assertEq, localToday } from '../lib/harness.mjs'
@@ -81,27 +80,21 @@ await scenario('80-first-ten-minutes', async (h) => {
   await page.waitForFunction(() => document.querySelector('[data-testid="btn-business-save"]')?.disabled === true, null, { timeout: 10000 })
   assertEq((await h.invoke('company:current')).info.phone, '9822099999', 'the phone number is saved to the business')
 
-  // ---------- 4. a new shop, starting fresh ----------
+  // ---------- 4. a new service business, starting today ----------
   await h.click('btn-switch-company')
   await h.waitScreen('company-select')
   await h.click('btn-company-setup')
   await attached(h, '[data-testid="setup-wizard"]')
   await h.fill('setup-name', 'Ramesh Stores')
   await h.click('setup-next')
-  await h.click('setup-type-retail')
+  await h.click('setup-type-services')
   await h.click('setup-next')
   await h.click('setup-gst-regular')
   await h.fill('setup-gstin', '27AAPFU0939F1ZV')
   await h.click('setup-filing-monthly')
   await h.click('setup-next')
-  await h.click('setup-stock-no')
-  await h.click('setup-next')
-  // Left alone, "Starting fresh" starts the books today …
-  await h.click('setup-fresh-new')
-  assertEq(await page.getAttribute('[data-testid="setup-start-today"]', 'aria-checked'), 'true', 'a fresh start begins today')
-  await h.shot('06-wizard-fresh-today')
-  // … the audit's owner picked the FY start themselves: kept.
-  await h.click('setup-start-fy')
+  await h.setSetupStart()
+  await h.shot('06-wizard-start-date')
   await h.click('setup-next')
   await h.click('setup-finish')
   await h.waitScreen('gateway', 30000)

@@ -1,6 +1,6 @@
 // Scenario 64 — WP 10.4 Hindi and Hinglish complete.
-//   1. First run: the wizard asks the language FIRST; choosing हिन्दी re-renders the wizard in
-//      Hindi at once; the company is created with Hindi as its language (meta ui.language).
+//   1. First run: the wizard uses the saved Hindi preference and creates the company with
+//      Hindi as its language (meta ui.language).
 //   2. Home in Hindi (no English left on the simple screens, no banned word in either script),
 //      Make a bill → the save card in Hindi → Print: the PDF's text layer carries the Hindi
 //      labels and the amount in words in Hindi (Noto Sans Devanagari embedded, so no boxes).
@@ -76,12 +76,11 @@ await scenario('64-hindi', async (h) => {
 
   // ================= 1. the wizard, in Hindi from its first question =================
   await h.waitScreen('company-select')
+  await page.evaluate(() => localStorage.setItem('total-language', 'hi'))
+  await page.reload()
+  await h.waitScreen('company-select')
   await attached(h, '[data-testid="setup-wizard"]')
-  await attached(h, '[data-testid="setup-language"]')
-  assertEq(await page.getAttribute('[data-testid="setup-language-en"]', 'aria-checked'), 'true', 'English to start with on an English Mac')
-  const englishLabel = await page.textContent('[data-testid="setup-step-label"]')
-  await h.click('setup-language-hi')
-  await page.waitForFunction((before) => document.querySelector('[data-testid="setup-step-label"]')?.textContent !== before, englishLabel)
+  assertEq(await page.$('[data-testid="setup-language"]'), null, 'the wizard has no language picker')
   const wizardText = await mainText('[data-testid="setup-wizard"]')
   assert(DEVANAGARI.test(await page.textContent('[data-testid="setup-step-label"]')), 'the step label is Hindi at once')
   assert(DEVANAGARI.test(await page.textContent('[data-testid="setup-next"]')), 'the Next button is Hindi')
@@ -94,10 +93,7 @@ await scenario('64-hindi', async (h) => {
   await h.click('setup-next')
   await h.click('setup-gst-no')
   await h.click('setup-next')
-  await h.click('setup-stock-yes')
-  await h.click('setup-next')
-  await h.click('setup-start-fy')
-  await h.click('setup-fresh-new')
+  await h.setSetupStart()
   await h.click('setup-next')
   await h.click('setup-finish')
   await h.waitScreen('gateway', 30000)

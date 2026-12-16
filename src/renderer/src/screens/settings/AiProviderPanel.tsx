@@ -106,21 +106,21 @@ export function AiProviderPanel({ view, isOwner, onDirty }: { view: AiSettingsVi
       <div className="grid grid-cols-2 gap-3">
         <Field label="Service">
           <Select value={preset} disabled={disabled} onChange={(e) => pick(e.target.value as AiPresetId)} data-testid="input-ai-provider">
-            {AI_PRESET_IDS.map((id) => (
+            {AI_PRESET_IDS.filter((id) => id !== 'codex' || p.codexAvailable || p.preset === 'codex').map((id) => (
               <option key={id} value={id}>
                 {AI_PRESETS[id].label}
               </option>
             ))}
           </Select>
         </Field>
-        <Field
+        {preset === 'codex' ? <p className="self-end pb-2 text-body-sm text-muted">Uses the ChatGPT account signed in to Codex on this Mac.</p> : <Field
           label="Address"
           error={urlError}
           hint={def.local ? 'Only an address on this computer (localhost).' : def.editableUrl ? 'https://…/v1 — plain http only on this computer.' : 'Fixed for this service.'}
         >
           <TextInput className="num" value={def.editableUrl ? url : preset === p.preset ? p.baseUrl : ''}
             placeholder={def.editableUrl ? '' : 'Set by Total'} disabled={disabled || !def.editableUrl} onChange={(e) => setUrl(e.target.value)} data-testid="input-ai-base-url" />
-        </Field>
+        </Field>}
       </div>
       {preset === 'custom' ? (
         <fieldset className="mt-3 flex flex-col gap-2" data-testid="ai-provider-caps">
