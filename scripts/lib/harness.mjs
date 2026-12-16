@@ -305,7 +305,7 @@ export class Harness {
   /** From company-select: open a company by its display name; resolves to 'gateway' | 'lock'. */
   async openCompany(name, timeout = 20000) {
     await this.waitScreen('company-select', timeout)
-    await this.clickText(name)
+    await this.page.locator('[data-testid^="company-row-"]').getByText(name, { exact: true }).dblclick({ timeout })
     const el = await this.page.waitForSelector(
       '[data-screen="gateway"][data-loading="false"], [data-screen="lock"]',
       { state: 'attached', timeout }
@@ -379,18 +379,16 @@ export class Harness {
     await this.invoke('company:updateInfo', { ...info, booksFrom: Math.min(info.booksFrom, fyStartYearOf(early)) })
   }
 
-  /** WP 7.4, the setup wizard's start-date step: "Start of this financial year" unless dates
-   *  `daysBack` days ago would fall before it — then "Earlier" with a date that covers them
-   *  (`booksStartCovering`), so relative bills keep their age on every day of the year. */
+  /** Enter the books start date using the wizard's date field. */
+  async setSetupStart(start = localToday()) {
+    await this.fill('setup-start-date', start.split('-').reverse().join('-'))
+    await this.page.getByTestId('setup-start-date').blur()
+  }
+
+  /** Pick a start early enough to cover the scenario's oldest relative date. */
   async pickSetupStart(daysBack) {
-    const start = booksStartCovering(daysBack)
-    if (!start) {
-      await this.click('setup-start-fy')
-      return fyStartOf()
-    }
-    await this.click('setup-start-earlier')
-    await this.fill('setup-start-date', `${start.slice(8, 10)}-${start.slice(5, 7)}-${start.slice(0, 4)}`)
-    await this.page.press('[data-testid="setup-start-date"]', 'Enter')
+    const start = booksStartCovering(daysBack) ?? fyStartOf()
+    await this.setSetupStart(start)
     return start
   }
 

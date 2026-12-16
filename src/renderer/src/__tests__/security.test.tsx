@@ -385,7 +385,7 @@ describe('remember on this computer', () => {
     renderUi(<CompanySelect />)
     await waitFor(() => expect(screen.getByText('Locked Co')).toBeTruthy())
     expect(screen.queryByTestId('company-remembered-locked-co')).toBeNull()
-    fireEvent.click(screen.getByText('Locked Co'))
+    fireEvent.doubleClick(screen.getByText('Locked Co'))
     await waitFor(() => expect(screen.getByTestId('passphrase-prompt')).toBeTruthy())
     fireEvent.click(screen.getByTestId('check-passphrase-remember'))
     fireEvent.change(screen.getByTestId('input-passphrase'), { target: { value: 'mango season' } })
@@ -397,7 +397,7 @@ describe('remember on this computer', () => {
     await waitFor(() => expect(screen.queryByTestId('company-remembered-locked-co')).toBeNull())
     expect(calls('company:forgetRemembered')).toEqual([{ slug: 'locked-co' }])
     stale = true
-    fireEvent.click(screen.getByText('Locked Co'))
+    fireEvent.doubleClick(screen.getByText('Locked Co'))
     await waitFor(() => expect(screen.getByTestId('passphrase-notice').textContent).toContain('no longer opens'))
   })
 
@@ -411,7 +411,7 @@ describe('remember on this computer', () => {
     })
     renderUi(<CompanySelect />)
     await waitFor(() => expect(screen.getByText('Locked Co')).toBeTruthy())
-    fireEvent.click(screen.getByText('Locked Co'))
+    fireEvent.doubleClick(screen.getByText('Locked Co'))
     await waitFor(() => expect(screen.getByTestId('passphrase-prompt')).toBeTruthy())
     expect(screen.getByTestId('passphrase-notice').textContent).toContain('The screen of this business was locked')
     expect(bannedWordsIn(visible())).toEqual([])

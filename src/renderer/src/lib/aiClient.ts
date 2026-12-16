@@ -5,7 +5,7 @@ import type {
   AiConnectionResult, AiDraftDto, AiMemoryCreateInput, AiMemoryDto, AiMemoryList, AiMemoryUpdateInput, AiEvent, AiMessageDto, AiOutboundRow, AiSendInput, AiSettingsPatch, AiSettingsView, AiThreadDto, AiToolInfo,
   AiUsageRow
 } from '@shared/ai'
-import type { AiProviderSetInput } from '@shared/aiProviders'
+import type { AiPresetId, AiProviderSetInput } from '@shared/aiProviders'
 import type { QueueApproveResult, QueueList } from '@shared/aiQueue'
 
 export type * from '@shared/ai'
@@ -13,7 +13,7 @@ export type * from '@shared/ai'
 export const aiApi = {
   settings: () => call<AiSettingsView>('ai:settings:get'),
   setSettings: (patch: AiSettingsPatch) => call<AiSettingsView>('ai:settings:set', patch),
-  acceptNotice: () => call<AiSettingsView>('ai:notice:accept'),
+  acceptNotice: (preset: AiPresetId) => call<AiSettingsView>('ai:notice:accept', { preset }),
   /** Whether this company may change the shared key (asked before anything is pasted). */
   keyCanSet: () => call<{ allowed: boolean; reason: 'ok' | 'owner_only' | 'other_company_has_users' | 'needs_confirmation' }>('ai:key:canSet'),
   /** `confirmNoUsers`: no company on this computer has users — the user confirmed that anyone can change the shared key. */

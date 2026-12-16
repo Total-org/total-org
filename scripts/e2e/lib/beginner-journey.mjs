@@ -123,12 +123,12 @@ export function journey(h) {
     /** First run: the wizard, every question as the screen asks it. */
     async setup(p) {
       await h.waitScreen('company-select')
-      await attached('[data-testid="setup-wizard"]')
       if (p.language && p.language !== 'en') {
-        const before = await text('setup-step-label')
-        await h.click(`setup-language-${p.language}`)
-        await page.waitForFunction((b) => document.querySelector('[data-testid="setup-step-label"]')?.textContent !== b, before)
+        await page.evaluate((lang) => localStorage.setItem('total-language', lang), p.language)
+        await page.reload()
+        await h.waitScreen('company-select')
       }
+      await attached('[data-testid="setup-wizard"]')
       await h.fill('setup-name', p.company)
       if (p.state) await page.selectOption('[data-testid="setup-state"]', p.state)
       await h.click('setup-next')
@@ -138,10 +138,8 @@ export function journey(h) {
       if (p.gst === 'regular' || p.gst === 'composition') await h.fill('setup-gstin', p.gstin)
       if (p.gst === 'regular') await h.click(`setup-filing-${p.filing ?? 'monthly'}`)
       await h.click('setup-next')
-      await h.click(p.stock ? 'setup-stock-yes' : 'setup-stock-no')
-      await h.click('setup-next')
-      await h.click(p.start === 'today' ? 'setup-start-today' : 'setup-start-fy')
-      await h.click(p.continuing ? 'setup-fresh-continuing' : 'setup-fresh-new')
+      if (p.start === 'today' || !p.continuing) await h.setSetupStart()
+      else await h.pickSetupStart(1)
       await h.click('setup-next')
       if (await has('setup-tally-no')) await h.click('setup-tally-no')
       await h.click('setup-finish')

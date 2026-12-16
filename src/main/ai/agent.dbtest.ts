@@ -3,6 +3,7 @@
 // saveVoucher, privacy on the wire, usage + outbound log rows, AI-off, roles, Stop, failures,
 // truncation, and the IPC layer (settings / key / audit).
 import { beforeEach, describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import { seededDb, TEST_INFO } from '../db/testdb'
 import type { DB } from '../db/connection'
 import type { CompanyInfo } from '@shared/domain'
@@ -17,6 +18,7 @@ import { join } from 'path'
 import { AgentRuns, AI_OFF_MESSAGE, startTurn, type AgentDeps } from './agent'
 import { MockProvider, demoScript, type MockScript } from './mockProvider'
 import { createToolRegistry } from './tools'
+import { defineTool, ToolRegistry } from './tools/registry'
 import { READ_TOOLS } from './tools/readTools'
 import { defaultAiSettings, getAiSettings } from './settings'
 import { buildVoucherDraft, consumeDraft, discardDraft, settleDraftOnSave } from './drafts'
@@ -105,6 +107,74 @@ function deps(f: Fixture, provider: MockProvider, over: Partial<AgentDeps> = {})
 
 const count = (db: DB, sql: string): number => (db.prepare(sql).get() as { n: number }).n
 const toolOutputs = (items: readonly ChatItem[]): string[] => items.filter((i) => i.type === 'tool_result').map((i) => (i as { output: string }).output)
+
+it.each([
+  ['terra', 'gpt-6.1-terra'],
+  ['sol', 'gpt-6.2-sol']
+])('lets Luna choose %s once and starts a follow-up on Luna', async (tier, target) => {
+  const f = fixture()
+  const mock = new MockProvider([
+    { toolCalls: [{ name: 'read_report', arguments: {} }] },
+    { toolCalls: [{ name: 'request_model_handoff', arguments: { tier } }] },
+    { text: 'Here is the analysis.' }, { text: 'Here is a short follow-up.' }
+  ])
+  const d = deps(f, mock, {
+    provider: { name: 'codex', chat: mock.chat.bind(mock), models: mock.models.bind(mock) },
+    settings: { ...ON, codexNoticeVersion: 1, defaultModel: 'gpt-6-luna', fastModel: 'gpt-6-luna', terraModel: 'gpt-6.1-terra', deepModel: 'gpt-6.2-sol' },
+    registry: new ToolRegistry([defineTool({
+      name: 'read_report', description: 'Read a synthetic report', input: z.object({}).strict(), kind: 'read', minRole: 'viewer',
+      handler: () => ({ data: 'Report evidence', sources: [] })
+    })])
+  })
+  const first = startTurn(d, { text: 'Summarize the full report.' })
+  expect(await first.finished).toEqual({ status: 'done' })
+  expect(await startTurn(d, { threadId: first.threadId, text: 'Give me a brief follow-up.' }).finished).toEqual({ status: 'done' })
+  expect(mock.requests.map((req) => req.model)).toEqual(['gpt-6-luna', 'gpt-6-luna', target, 'gpt-6-luna'])
+  expect(mock.requests[2]?.tools.map((t) => t.name)).not.toContain('request_model_handoff')
+  expect(toolOutputs(mock.requests[2]?.input ?? [])).toEqual([expect.stringContaining('Report evidence')])
+})
+
+it('keeps a large Codex analysis on Luna when it does not request an available handoff', async () => {
+  const f = fixture()
+  const mock = new MockProvider([
+    { toolCalls: Array.from({ length: 4 }, () => ({ name: 'read_report', arguments: {} })) },
+    { toolCalls: [{ name: 'request_model_handoff', arguments: { tier: 'astra' } }] },
+    { text: 'Here is the analysis.' }
+  ])
+  const d = deps(f, mock, {
+    provider: { name: 'codex', chat: mock.chat.bind(mock), models: mock.models.bind(mock) },
+    settings: { ...ON, codexNoticeVersion: 1, defaultModel: 'gpt-6-luna', fastModel: 'gpt-6-luna', deepModel: 'gpt-6.2-sol' },
+    registry: new ToolRegistry([defineTool({
+      name: 'read_report', description: 'Read a synthetic report', input: z.object({}).strict(), kind: 'read', minRole: 'viewer',
+      handler: () => ({ data: 'x'.repeat(13_000), sources: [] })
+    })])
+  })
+  const turn = startTurn(d, { text: 'Summarize the full report.' })
+  expect(await turn.finished).toEqual({ status: 'done' })
+  expect(mock.requests.map((req) => req.model)).toEqual(['gpt-6-luna', 'gpt-6-luna', 'gpt-6-luna'])
+})
+
+it('discards a late Codex handoff when AI is disabled during the routine request', async () => {
+  const f = fixture()
+  const mock = new MockProvider([{ toolCalls: [{ name: 'request_model_handoff', arguments: { tier: 'sol' } }] }])
+  let enabled = true
+  const d = deps(f, mock, {
+    provider: {
+      name: 'codex',
+      chat: async (...args) => {
+        const response = await mock.chat(...args)
+        enabled = false
+        return response
+      },
+      models: mock.models.bind(mock)
+    },
+    authorized: () => enabled,
+    settings: { ...ON, codexNoticeVersion: 1, defaultModel: 'gpt-6-luna', fastModel: 'gpt-6-luna', deepModel: 'gpt-6.2-sol' }
+  })
+  const turn = startTurn(d, { text: 'Summarize the report.' })
+  expect(await turn.finished).toEqual({ status: 'cancelled' })
+  expect(mock.requests.map((req) => req.model)).toEqual(['gpt-6-luna'])
+})
 
 describe('scripted conversation: three read tools, a draft, the answer', () => {
   let f: Fixture

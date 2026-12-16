@@ -10,14 +10,14 @@
 // registration.ts) does the rest: only a regular registration charges GST.
 import { z } from 'zod'
 import { LANGUAGES, type Language } from '../i18n'
-import { gstinSchema, isoDate, stateCodeSchema } from '../schemas'
+import { booksFromSchema, gstinSchema, isoDate, stateCodeSchema } from '../schemas'
 import { validateGstin } from '../gst/validate'
 import { GST_FILING_FREQUENCIES, type GstProfile } from '../gst/filing'
-import { fyFromStartYear, fyOf } from '../dates'
+import { fyOf, isValidISODate } from '../dates'
 import type { CompanyInfo } from '../domain'
 import type { CompanyFeatures } from '../features'
 import { UI_GST_ANSWERS, UI_MODES, type UiSettings } from './uiMode'
-import { BUSINESS_TYPES, presetFeatures, type BusinessType } from './presets'
+import { BUSINESS_TYPES, PRESETS, presetFeatures, type BusinessType } from './presets'
 
 export type GstAnswer = (typeof UI_GST_ANSWERS)[number]
 
@@ -31,10 +31,12 @@ export const simpleSetupSchema = z
     filing: z.enum(GST_FILING_FREQUENCIES).nullable().default(null),
     stock: z.boolean(),
     /** The first day the books record (ISO). Never after today (checked by the service). */
-    startDate: isoDate,
+    startDate: isoDate
+      .refine(isValidISODate, 'Enter a valid calendar date')
+      .refine((date) => !isValidISODate(date) || booksFromSchema.safeParse(fyOf(date).startYear).success, 'Choose a date in a supported financial year'),
     /** A new business (nothing to bring in) vs one already running (WP 8.7 asks for openings). */
     fresh: z.boolean(),
-    /** "I have an accountant — show the full app" picks accountant; the default is simple (D2). */
+    /** The default is simple. */
     mode: z.enum(UI_MODES).default('simple'),
     /** "Coming from Tally? — yes": the Tally books become the chart, so the preset seeds NO
      *  accounts (a same-named preset account would otherwise shadow a Tally ledger). */
@@ -99,10 +101,8 @@ export function setupGstProfile(s: SimpleSetup): GstProfile | null {
 
 // ---------- the wizard's steps and their checks ----------
 
-export const SETUP_STEPS = ['business', 'type', 'gst', 'stock', 'start', 'tally'] as const
+export const SETUP_STEPS = ['business', 'type', 'gst', 'start', 'tally'] as const
 export type SetupStep = (typeof SETUP_STEPS)[number]
-
-export type StartChoice = 'fy' | 'today' | 'earlier'
 
 /** What the wizard holds while the user answers (strings as typed). */
 export interface SetupDraft {
@@ -112,31 +112,11 @@ export interface SetupDraft {
   gst: GstAnswer | null
   gstin: string
   filing: (typeof GST_FILING_FREQUENCIES)[number] | null
-  stock: boolean | null
-  start: StartChoice
-  earlierDate: string
-  fresh: boolean | null
-  /** The user picked a start themselves (audit A7 / UX-9: until then the fresh / continuing
-   *  answer picks it — today for a new business, the FY start for one already running). */
-  startPicked?: boolean
+  startDate: string
 }
 
 export function emptySetupDraft(): SetupDraft {
-  return { name: '', stateCode: '27', businessType: null, gst: null, gstin: '', filing: null, stock: null, start: 'fy', earlierDate: '', fresh: null }
-}
-
-/** Audit A7 / UX-9: "Starting fresh" starts the books today (a new business has no earlier months
- *  — and no GST months to be reminded of); "Already running" the FY start. Only while the user
- *  has not picked a start themselves. */
-export function freshAnswer(d: Pick<SetupDraft, 'startPicked'>, fresh: boolean): Partial<SetupDraft> {
-  return { fresh, ...(d.startPicked ? {} : { start: fresh ? 'today' : 'fy' }) }
-}
-
-/** The start date a choice means. */
-export function startDateOf(d: Pick<SetupDraft, 'start' | 'earlierDate'>, today: string): string {
-  if (d.start === 'fy') return fyFromStartYear(fyOf(today).startYear).from
-  if (d.start === 'today') return today
-  return d.earlierDate
+  return { name: '', stateCode: '27', businessType: null, gst: null, gstin: '', filing: null, startDate: '' }
 }
 
 /** Error message keys (errors.* in the en catalogue) by field, for one step. Empty = can go on. */
@@ -148,10 +128,9 @@ export type SetupErrorKey =
   | 'errors.setup.gstinInvalid'
   | 'errors.setup.gstinOtherState'
   | 'errors.setup.filingNeeded'
-  | 'errors.setup.stockNeeded'
   | 'errors.setup.startDateNeeded'
+  | 'errors.setup.startYearUnsupported'
   | 'errors.setup.startInFuture'
-  | 'errors.setup.freshNeeded'
 
 export function setupStepErrors(d: SetupDraft, step: SetupStep, today: string): Partial<Record<keyof SetupDraft, SetupErrorKey>> {
   const e: Partial<Record<keyof SetupDraft, SetupErrorKey>> = {}
@@ -168,14 +147,10 @@ export function setupStepErrors(d: SetupDraft, step: SetupStep, today: string): 
       else if (gstin.slice(0, 2) !== d.stateCode) e.gstin = 'errors.setup.gstinOtherState'
     } else if (registered) e.gstin = 'errors.setup.gstinNeeded'
     if (d.gst === 'regular' && !d.filing) e.filing = 'errors.setup.filingNeeded'
-  } else if (step === 'stock') {
-    if (d.stock == null) e.stock = 'errors.setup.stockNeeded'
   } else if (step === 'start') {
-    if (d.start === 'earlier') {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(d.earlierDate)) e.earlierDate = 'errors.setup.startDateNeeded'
-      else if (d.earlierDate > today) e.earlierDate = 'errors.setup.startInFuture'
-    }
-    if (d.fresh == null) e.fresh = 'errors.setup.freshNeeded'
+    if (!isValidISODate(d.startDate)) e.startDate = 'errors.setup.startDateNeeded'
+    else if (d.startDate > today) e.startDate = 'errors.setup.startInFuture'
+    else if (!booksFromSchema.safeParse(fyOf(d.startDate).startYear).success) e.startDate = 'errors.setup.startYearUnsupported'
   }
   return e
 }
@@ -183,16 +158,18 @@ export function setupStepErrors(d: SetupDraft, step: SetupStep, today: string): 
 /** The answers → the `simple:setup` payload (call once every step is clean). */
 export function setupPayload(d: SetupDraft, today: string, mode: 'simple' | 'accountant' = 'simple', fromTally = false, language: Language = 'en'): SimpleSetupInput {
   const registered = d.gst === 'regular' || d.gst === 'composition'
+  const businessType = d.businessType ?? 'other'
   return {
     name: d.name.trim(),
     stateCode: d.stateCode,
-    businessType: d.businessType ?? 'other',
+    businessType,
     gst: d.gst ?? 'no',
     gstin: registered && d.gstin.trim() ? d.gstin.trim().toUpperCase() : null,
     filing: d.gst === 'regular' ? d.filing : null,
-    stock: d.stock ?? false,
-    startDate: startDateOf(d, today),
-    fresh: d.fresh ?? true,
+    stock: PRESETS[businessType].stockDefault,
+    startDate: d.startDate,
+    // A past start keeps the opening-balances workflow available.
+    fresh: d.startDate === today,
     mode,
     fromTally,
     ...(language !== 'en' ? { language } : {})

@@ -20,6 +20,14 @@ Things to know about the version numbers:
 
 ## [Unreleased]
 
+**Create company**. The five-step wizard shows state names, four business choices, three GST
+choices, and a single start-date field. Review your answers and use Edit to go back to them.
+Press Escape to return to the company list. Click a company to select it and double-click to open it.
+
+**AI service changes**. Switching services clears unsaved keys and asks for a fresh approval
+before sending queued bills. Turning off AI cancels active work. Bills awaiting AI processing
+when Total upgrades return to the queue for approval.
+
 **Website downloads** ([#298](https://github.com/Total-org/total-org/pull/298)). Choose the Apple silicon Mac
 installer or the Windows preview on the home page. The version check and downloads work again when
 GitHub refuses the site’s optional token.

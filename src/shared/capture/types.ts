@@ -88,6 +88,8 @@ export interface CaptureEstimate {
   items: number
   /** The queued files this estimate priced — the approval sends exactly these. */
   ids: number[]
+  /** Binds confirmation to the company, files and AI settings shown in this estimate. */
+  approvalToken: string
   /** Privacy in force (Settings → AI) — the disclosure reflects it. */
   maskIds: boolean
   pseudonymise: boolean
@@ -163,7 +165,7 @@ export const captureAddFilesSchema = z.object({
 
 export const captureIdsSchema = z.object({ ids: z.array(id).max(500).optional() }).prefault({})
 export const captureIdSchema = z.object({ id })
-export const captureProcessSchema = z.object({ ids: z.array(id).min(1).max(500) })
+export const captureProcessSchema = z.object({ ids: z.array(id).min(1).max(500), approvalToken: z.string().regex(/^[0-9a-f]{64}$/) })
 
 export const captureResolveSchema = z.object({
   id,

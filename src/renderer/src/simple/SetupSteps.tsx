@@ -1,12 +1,12 @@
 import { useId, type ReactNode } from 'react'
 import { useT } from '../lib/i18n'
 import type { MessageKey } from '@shared/i18n'
-import { DateInput, Field, Select, TextInput } from '../components/ui'
-import { stateListIn } from '@shared/gst/stateNames'
-import { toPlainDate, fyOf, fyFromStartYear } from '@shared/dates'
-import { BUSINESS_TYPES, type BusinessType } from '@shared/simple/presets'
-import type { GstAnswer, SetupDraft, SetupErrorKey, StartChoice } from '@shared/simple/setup'
-import { freshAnswer } from '@shared/simple/setup'
+import { Button, DateInput, Field, Select, TextInput } from '../components/ui'
+import { stateListIn, stateNameIn } from '@shared/gst/stateNames'
+import { toPlainDate } from '@shared/dates'
+import type { BusinessType } from '@shared/simple/presets'
+import type { GstAnswer, SetupDraft, SetupErrorKey } from '@shared/simple/setup'
+import { PRESETS } from '@shared/simple/presets'
 import { GST_FILING_FREQUENCIES, type GstFilingFrequency } from '@shared/gst/filing'
 
 /** WP 8.3: the setup wizard's steps (SetupWizard.tsx holds the answers and moves between them).
@@ -99,7 +99,7 @@ export function BusinessStep({ draft, set, errors }: StepProps): React.JSX.Eleme
         <Select data-testid="setup-state" value={draft.stateCode} onChange={(e) => set({ stateCode: e.target.value })}>
           {stateListIn(t.lang).map(([code, label]) => (
             <option key={code} value={code}>
-              {`${code} · ${label}`}
+              {label}
             </option>
           ))}
         </Select>
@@ -116,15 +116,7 @@ const TYPE_LABEL: Record<BusinessType, MessageKey> = {
   restaurant: 'simple.setup.type.restaurant',
   other: 'simple.setup.type.other'
 }
-const TYPE_HINT: Record<BusinessType, MessageKey> = {
-  retail: 'simple.setup.typeHint.retail',
-  trader: 'simple.setup.typeHint.trader',
-  services: 'simple.setup.typeHint.services',
-  manufacturer: 'simple.setup.typeHint.manufacturer',
-  restaurant: 'simple.setup.typeHint.restaurant',
-  other: 'simple.setup.typeHint.other'
-}
-export const typeLabel = (b: BusinessType): MessageKey => TYPE_LABEL[b]
+const SETUP_BUSINESS_TYPES: readonly BusinessType[] = ['retail', 'trader', 'services', 'manufacturer'] // i18n-technical: preset ids
 
 export function TypeStep({ draft, set, errors }: StepProps): React.JSX.Element {
   const t = useT()
@@ -135,8 +127,8 @@ export function TypeStep({ draft, set, errors }: StepProps): React.JSX.Element {
       <Question>{t('simple.setup.businessType')}</Question>
       <Hint>{t('simple.setup.businessTypeHint')}</Hint>
       <Choices label={t('simple.setup.businessType')} error={err.businessType}>
-        {BUSINESS_TYPES.map((b) => (
-          <ChoiceCard key={b} testId={`setup-type-${b}`} on={draft.businessType === b} onPick={() => set({ businessType: b })} title={lbl(TYPE_LABEL[b])} hint={lbl(TYPE_HINT[b])} />
+        {SETUP_BUSINESS_TYPES.map((b) => (
+          <ChoiceCard key={b} testId={`setup-type-${b}`} on={draft.businessType === b} onPick={() => set({ businessType: b })} title={lbl(TYPE_LABEL[b])} />
         ))}
       </Choices>
     </div>
@@ -149,18 +141,11 @@ const GST_LABEL: Record<GstAnswer, MessageKey> = {
   no: 'simple.setup.gst.no',
   not_sure: 'simple.setup.gst.notSure'
 }
-const GST_HINT: Record<GstAnswer, MessageKey> = {
-  regular: 'simple.setup.gstHint.regular',
-  composition: 'simple.setup.gstHint.composition',
-  no: 'simple.setup.gstHint.no',
-  not_sure: 'simple.setup.gstHint.notSure'
-}
-export const gstLabel = (g: GstAnswer): MessageKey => GST_LABEL[g]
 const FILING_LABEL: Record<GstFilingFrequency, MessageKey> = {
   monthly: 'simple.setup.filing.monthly',
   quarterly: 'simple.setup.filing.quarterly'
 }
-const GST_ANSWERS: GstAnswer[] = ['regular', 'composition', 'no', 'not_sure'] // i18n-technical
+const GST_ANSWERS: GstAnswer[] = ['regular', 'composition', 'no'] // i18n-technical
 
 export function GstStep({ draft, set, errors }: StepProps): React.JSX.Element {
   const t = useT()
@@ -173,7 +158,7 @@ export function GstStep({ draft, set, errors }: StepProps): React.JSX.Element {
         <Question>{t('simple.setup.gst')}</Question>
         <Choices label={t('simple.setup.gst')} error={err.gst}>
           {GST_ANSWERS.map((g) => (
-            <ChoiceCard key={g} testId={`setup-gst-${g}`} on={draft.gst === g} onPick={() => set({ gst: g })} title={lbl(GST_LABEL[g])} hint={lbl(GST_HINT[g])} />
+            <ChoiceCard key={g} testId={`setup-gst-${g}`} on={draft.gst === g} onPick={() => set({ gst: g })} title={lbl(GST_LABEL[g])} />
           ))}
         </Choices>
       </div>
@@ -198,28 +183,7 @@ export function GstStep({ draft, set, errors }: StepProps): React.JSX.Element {
           </Choices>
         </div>
       )}
-      {draft.gst === 'not_sure' && (
-        <p className="rounded-md border border-line bg-panel2 px-3 py-2 text-small text-ink" data-testid="setup-not-sure-note">
-          {t('simple.setup.notSureNote')}
-        </p>
-      )}
       {draft.gst === 'no' && <p className="text-small text-muted">{t('simple.setup.noGstNote')}</p>}
-    </div>
-  )
-}
-
-export function StockStep({ draft, set, errors }: StepProps): React.JSX.Element {
-  const t = useT()
-  const err = useErr(errors)
-  const lbl = useLabel()
-  return (
-    <div>
-      <Question>{t('simple.setup.stock')}</Question>
-      <Hint>{t('simple.setup.stockHint')}</Hint>
-      <Choices label={t('simple.setup.stock')} error={err.stock}>
-        <ChoiceCard testId="setup-stock-yes" on={draft.stock === true} onPick={() => set({ stock: true })} title={t('simple.setup.stock.yes')} hint={t('simple.setup.stock.yesHint')} />
-        <ChoiceCard testId="setup-stock-no" on={draft.stock === false} onPick={() => set({ stock: false })} title={t('simple.setup.stock.no')} hint={t('simple.setup.stock.noHint')} />
-      </Choices>
     </div>
   )
 }
@@ -227,50 +191,27 @@ export function StockStep({ draft, set, errors }: StepProps): React.JSX.Element 
 export function StartStep({ draft, set, errors, today }: StepProps): React.JSX.Element {
   const t = useT()
   const err = useErr(errors)
-  const lbl = useLabel()
-  const fyStart = fyFromStartYear(fyOf(today).startYear).from
-  const [FY, TODAY, EARLIER]: StartChoice[] = ['fy', 'today', 'earlier'] // i18n-technical
-  const pick = (start: StartChoice): void => set({ start, startPicked: true })
   return (
-    <div className="flex flex-col gap-5">
-      <div>
-        <Question>{t('simple.setup.start')}</Question>
-        <Hint>{t('simple.setup.startHint')}</Hint>
-        <Choices label={t('simple.setup.start')} cols={3}>
-          <ChoiceCard testId="setup-start-fy" on={draft.start === FY} onPick={() => pick(FY!)} title={t('simple.setup.start.fy', { date: toPlainDate(fyStart, t.lang) })} hint={t('simple.setup.start.fyHint')} />
-          <ChoiceCard testId="setup-start-today" on={draft.start === TODAY} onPick={() => pick(TODAY!)} title={t('simple.setup.start.today')} hint={t('simple.setup.start.todayHint', { date: toPlainDate(today, t.lang) })} />
-          <ChoiceCard testId="setup-start-earlier" on={draft.start === EARLIER} onPick={() => pick(EARLIER!)} title={t('simple.setup.start.earlier')} hint={t('simple.setup.start.earlierHint')} />
-        </Choices>
-        {draft.start === 'earlier' && (
-          <Field className="mt-3 max-w-xs" label={t('simple.setup.start.earlierDate')} error={err.earlierDate ?? null}>
-            <DateInput testId="setup-start-date" allowEmpty value={draft.earlierDate} context={today} onChange={(earlierDate) => set({ earlierDate })} />
-          </Field>
-        )}
-      </div>
-      <div>
-        <Question>{t('simple.setup.fresh')}</Question>
-        <Choices label={t('simple.setup.fresh')} error={err.fresh}>
-          <ChoiceCard testId="setup-fresh-new" on={draft.fresh === true} onPick={() => set(freshAnswer(draft, true))} title={t('simple.setup.fresh.new')} hint={t('simple.setup.fresh.newHint')} />
-          <ChoiceCard testId="setup-fresh-continuing" on={draft.fresh === false} onPick={() => set(freshAnswer(draft, false))} title={t('simple.setup.fresh.continuing')} hint={t('simple.setup.fresh.continuingHint')} />
-        </Choices>
-      </div>
-    </div>
+    <Field className="max-w-xs" label={t('simple.setup.start')} error={err.startDate ?? null}>
+      <DateInput testId="setup-start-date" allowEmpty value={draft.startDate} context={today} onChange={(startDate) => set({ startDate })} onInvalid={() => set({ startDate: '' })} />
+    </Field>
   )
 }
 
 export function TallyStep({
-  draft, today, tally, setTally, accountant, setAccountant
-}: StepProps & { tally: boolean; setTally: (v: boolean) => void; accountant: boolean; setAccountant: (v: boolean) => void }): React.JSX.Element {
+  draft, tally, setTally, onEdit, disabled
+}: StepProps & { tally: boolean; setTally: (v: boolean) => void; onEdit: () => void; disabled: boolean }): React.JSX.Element {
   const t = useT()
   const lbl = useLabel()
-  const startDate = draft.start === 'fy' ? fyFromStartYear(fyOf(today).startYear).from : draft.start === 'today' ? today : draft.earlierDate
   const rows: [MessageKey, string][] = [
+    ['simple.setup.name', draft.name.trim()],
+    ['simple.setup.state', stateNameIn(draft.stateCode, t.lang)],
     ['simple.setup.summary.type', draft.businessType ? lbl(TYPE_LABEL[draft.businessType]) : ''],
     ['simple.setup.summary.gst', draft.gst ? lbl(GST_LABEL[draft.gst]) : ''],
     ...(draft.gstin.trim() && (draft.gst === 'regular' || draft.gst === 'composition') ? [['simple.setup.summary.gstin', draft.gstin.trim().toUpperCase()] as [MessageKey, string]] : []),
     ...(draft.gst === 'regular' && draft.filing ? [['simple.setup.summary.filing', lbl(FILING_LABEL[draft.filing])] as [MessageKey, string]] : []),
-    ['simple.setup.summary.stock', draft.stock ? t('simple.setup.stock.yes') : t('simple.setup.stock.no')],
-    ['simple.setup.summary.start', startDate ? toPlainDate(startDate, t.lang) : '']
+    ['simple.setup.summary.stock', draft.businessType && PRESETS[draft.businessType].stockDefault ? t('simple.setup.stock.yes') : t('simple.setup.stock.no')],
+    ['simple.setup.summary.start', draft.startDate ? toPlainDate(draft.startDate, t.lang) : '']
   ]
   return (
     <div className="flex flex-col gap-5">
@@ -283,7 +224,10 @@ export function TallyStep({
         </Choices>
       </div>
       <div className="rounded-lg border border-line bg-panel2 px-4 py-3" data-testid="setup-summary">
-        <p className="mb-2 text-detail font-semibold text-ink">{t('simple.setup.summary')}</p>
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="text-detail font-semibold text-ink">{t('simple.setup.summary')}</h3>
+          <Button type="button" variant="ghost" size="sm" disabled={disabled} data-testid="setup-edit" onClick={onEdit}>{t('common.edit')}</Button>
+        </div>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-small">
           {rows.map(([k, v]) => (
             <div key={k} className="contents">
@@ -294,13 +238,6 @@ export function TallyStep({
         </dl>
         <p className="mt-2 text-small text-muted">{t('simple.setup.summary.modules')}</p>
       </div>
-      <label className="flex cursor-pointer items-start gap-2.5 text-small">
-        <input type="checkbox" className="mt-0.5" data-testid="setup-accountant-mode" checked={accountant} onChange={(e) => setAccountant(e.target.checked)} />
-        <span>
-          <span className="block font-medium text-ink">{t('simple.setup.accountantMode')}</span>
-          <span className="block text-muted">{t('simple.setup.accountantModeHint')}</span>
-        </span>
-      </label>
     </div>
   )
 }

@@ -10,6 +10,7 @@ import { MSME_CATEGORIES, normalizeUdyam, UDYAM_RE } from './payables/msme'
 import { CATEGORY_KEYS, type CategoryKey } from './simple/categories'
 
 export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD')
+export const booksFromSchema = z.number().int().min(1990).max(2100)
 
 export const stateCodeSchema = z.string().refine((s) => s in GST_STATES, 'Unknown GST state code')
 
@@ -52,7 +53,7 @@ export const companyCreateSchema = z.object({
   gstRegistrationSince: isoDate.nullable().optional(),
   gstPreviousRegistrationType: z.enum(['regular', 'composition', 'unregistered']).nullable().optional(),
   address: z.string().trim().max(500).default(''),
-  booksFrom: z.number().int().min(1990).max(2100),
+  booksFrom: booksFromSchema,
   email: z.string().trim().email().nullable(),
   phone: z.string().trim().max(20).nullable(),
   pan: panSchema,

@@ -124,15 +124,16 @@ the app makes no request at launch; "Check now" still checks when you ask. A dev
 Code: `src/main/ai/` (settings in `ai/settings.ts`, the network call in `ai/provider.ts`, masking in
 `ai/privacy.ts`, the outbound log written in `ai/agent.ts`). Shapes the screens need are in `src/shared/ai.ts`.
 
-**It is off until you do four things:** open Settings, AI (or "AI helper" in simple mode), read and
-accept the data notice, paste your AI service's API key, and turn it on. It is off per company. If the
-notice text changes, you must accept it again. You pay the service directly; Total has no hosted service.
+For each company, open Settings → AI (or "AI helper" in simple mode), connect your chosen
+service, accept the data notice and turn on the assistant. Add an API key if the service
+requires one. If the notice text changes, you must accept it again. You pay the service directly.
+Total has no hosted service.
 
 **Which service** (Phase 3a, `src/shared/aiProviders.ts`, `ai/providerConfig.ts`): one choice for the
 whole computer, kept in `<dataRoot>/app-settings.json` (`aiProvider`, changes in
 `app-settings-audit.jsonl` and `ai-key-audit.jsonl`). OpenAI is the default and is used exactly as
-before (Responses API, `store: false`, the key Total always kept). The other presets use the Chat
-Completions API. Each service keeps its own key in the secret store; a custom service may add extra
+before (Responses API, `store: false`, the key Total always kept). The other OpenAI-compatible presets
+use the Chat Completions API. Each service with an API key keeps it in the secret store. A custom service may add extra
 headers, which are kept there too (only their names are ever shown). Ollama and LM Studio need no
 key and may only point at this computer (`localhost`, `127.0.0.1`, `::1`); a custom address must be
 https unless it is on this computer. Models are picked from the service's own list (or typed when a
@@ -140,6 +141,21 @@ local server lists none) — Total has no built-in model id. When a service can'
 (Total's tools, structured answers for bills / bank lines, photos, scanned PDFs) Total does not
 send that request and says so in plain words; masking, the outbound log, the figure check and the
 cost meter work the same for every service (cost is "not priced" until you enter prices).
+
+**Codex development preset.** In a configured macOS development launch, **Codex (ChatGPT)**
+uses the ChatGPT account already signed in to the local Codex CLI with file-based credentials.
+Accept its data notice for each company before sending requests. Total exchanges requests
+over standard input and output with the Codex App Server on the Mac. Codex sends the requests
+to OpenAI for inference under your ChatGPT account. Your account's terms and data controls
+apply. Total starts an ephemeral Codex conversation with environment access disabled. The
+existing masking, tool permissions, draft review, and outbound log still apply. Text extracts
+from bills and bank lines can be sent when you choose those AI features. This preset handles
+text and structured answers. Assistant questions normally start on Luna. If the routine model
+requests a handoff, Total may send the same masked conversation to the available Terra or Sol
+model under the same ChatGPT account. The outbound log shows which model received each request.
+This preset is limited to unpackaged macOS development launches with an isolated
+`TOTAL_DATA_DIR` and `TOTAL_CODEX_BIN` pointing to the standalone macOS Codex executable
+(0.177.4 or later).
 
 **What is sent when you use it.** Only what a question needs: your message, the screen you are on
 (the panel shows the exact lines it will tell the model), and the results of the read-only tools the

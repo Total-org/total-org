@@ -29,9 +29,10 @@ export function CompanySelect(): React.JSX.Element {
   const [creating, setCreating] = useState(false)
   const [importing, setImporting] = useState(false)
   const [demoLoading, setDemoLoading] = useState(false)
-  // WP 8.3: the setup wizard — opened from "Set up a new business", and on first run (no
+  // WP 8.3: the setup wizard — opened from "Create company", and on first run (no
   // companies yet) it IS the company-select screen. The accountant ways in stay reachable here.
   const [wizard, setWizard] = useState(false)
+  const [wizardDismissed, setWizardDismissed] = useState(false)
   const t = useT()
   const dataFolder = useDataFolder()
   const [deleting, setDeleting] = useState<CompanySummary | null>(null)
@@ -44,7 +45,7 @@ export function CompanySelect(): React.JSX.Element {
   const allCompanies = useMemo(() => orderCompanies(registry?.companies ?? []), [registry])
   const [filter, setFilter] = useState('')
   const companies = useMemo(() => filterCompanies(allCompanies, filter, (c) => GST_STATES[c.stateCode] ?? ''), [allCompanies, filter])
-  const showWizard = wizard || (registry != null && allCompanies.length === 0 && !creating && !importing)
+  const showWizard = wizard || (registry != null && allCompanies.length === 0 && !wizardDismissed && !creating && !importing)
 
   // WP 7.2: a business locked with a passphrase asks for it before it opens.
   const [askPassphrase, setAskPassphrase] = useState<{ slug: string; name: string; notice?: string } | null>(null)
@@ -113,7 +114,7 @@ export function CompanySelect(): React.JSX.Element {
   }
 
   // Audit A8 / UX-12: a company picked in the ⌘O switcher opens here, through this screen's own
-  // path (passphrase, integrity check …), as if clicked.
+  // path (passphrase, integrity check …).
   // Runs when the list is known AND when a pick arrives — the switch leaves its slug after the
   // company has closed (this screen may already be up), so it never depends on the cache being
   // emptied in between (review of #250).
@@ -128,7 +129,7 @@ export function CompanySelect(): React.JSX.Element {
   const { active, setActive } = useKeyNav(companies.length, (i) => {
     const c = companies[i]
     if (c) void open(c.slug)
-  })
+  }, !showWizard)
   const fetching = useIsFetching()
 
   return (
@@ -151,7 +152,10 @@ export function CompanySelect(): React.JSX.Element {
               setWizard(false)
               setImporting(true)
             }}
-            onCancel={allCompanies.length > 0 ? () => setWizard(false) : undefined}
+            onCancel={() => {
+              setWizardDismissed(true)
+              setWizard(false)
+            }}
             sampleLoading={demoLoading}
           />
         </div>
@@ -203,10 +207,14 @@ export function CompanySelect(): React.JSX.Element {
           {companies.map((c, i) => (
             <div
               key={c.slug}
+              data-testid={`company-row-${c.slug}`}
               data-active={i === active}
-              className="kbar-row group flex cursor-pointer items-center justify-between border-b border-line/50 px-5 py-3.5 last:border-b-0"
-              onMouseEnter={() => setActive(i)}
-              onClick={() => void open(c.slug)}
+              className="kbar-row group flex cursor-pointer items-center justify-between border-b border-line/50 px-5 py-3.5 last:border-b-0 data-[active=false]:hover:bg-panel2 [-webkit-app-region:no-drag]"
+              onClick={() => setActive(i)}
+              onDoubleClick={(e) => {
+                if (e.target instanceof Element && e.target.closest('button')) return
+                void open(c.slug)
+              }}
             >
               <div>
                 <p className="text-lead font-medium">{c.name}</p>
@@ -255,7 +263,7 @@ export function CompanySelect(): React.JSX.Element {
           {/* Audit A8 / UX-12: with businesses here, opening one is the main thing — the wizard is
               one choice among the others (first run shows the wizard itself). */}
           <Button variant={allCompanies.length > 0 ? 'default' : 'primary'} data-testid="btn-company-setup" onClick={() => setWizard(true)}>
-            {t('simple.setup.title')}
+            {t('simple.setup.createCompany')}
           </Button>
           <Button variant="ghost" data-testid="btn-company-demo" disabled={demoLoading} onClick={() => void createDemo('simple')}>
             {demoLoading ? t('simple.setup.sampleLoading') : t('simple.setup.sample')}

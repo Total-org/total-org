@@ -107,7 +107,8 @@ export function DateInput({
   ariaLabel,
   allowEmpty = false,
   placeholder,
-  format
+  format,
+  onInvalid
 }: {
   value: string
   context: string
@@ -122,6 +123,7 @@ export function DateInput({
   placeholder?: string
   /** How a valid date is shown (default DD-MMM-YY; simple screens pass toPlainDate). */
   format?: (iso: string) => string
+  onInvalid?: () => void
 }): React.JSX.Element {
   const labels = useKitLabels()
   const show = (v: string): string => (allowEmpty && !v ? '' : (format ?? toDisplayDate)(v))
@@ -160,6 +162,7 @@ export function DateInput({
             setText(show(parsed))
           } else {
             setBad(true)
+            onInvalid?.()
           }
         }}
         onKeyDown={(e) => {

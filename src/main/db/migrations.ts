@@ -3712,5 +3712,11 @@ export const MIGRATIONS: string[] = [
   // voucher saved before — reads exactly as before.
   `
   ALTER TABLE vouchers ADD COLUMN snap_party_side TEXT CHECK (snap_party_side IN ('debtor', 'creditor'));
+  `,
+  // Persist the AI service and privacy settings approved for each capture.
+  `
+  ALTER TABLE capture_items ADD COLUMN approval_scope TEXT;
+  UPDATE capture_items SET status = 'queued', approved_by = NULL
+  WHERE status IN ('pending', 'processing');
   `
 ]

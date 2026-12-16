@@ -12,6 +12,7 @@
 // Every key change is audited twice: in the open company's audit_log (as before) and in the
 // app-level, append-only <dataRoot>/ai-key-audit.jsonl (appAudit), which no company owns.
 import { z } from 'zod'
+import { AppError } from '@shared/errors'
 import type { DB } from '../db/connection'
 import type { CompanyInfo } from '@shared/domain'
 import {
@@ -20,13 +21,15 @@ import {
 import { roleAllows, type Role } from '../services/roles'
 import type { SecretStore } from '../services/secrets'
 import { writeAudit } from '../services/audit'
-import { AgentRuns, AI_OFF_MESSAGE, settingsBlocker, startTurn } from './agent'
+import { AgentRuns, AI_OFF_MESSAGE, CODEX_ROUTINE_MODEL_MESSAGE, codexNeedsRoutineModel, settingsBlocker, startTurn } from './agent'
 import { acceptNotice, clearApiKey, getAiSettings, keyHint, patchAiSettings, setApiKey } from './settings'
 import { createToolRegistry } from './tools'
 import { MockProvider, demoScript } from './mockProvider'
+import { CodexProvider } from './codexProvider'
+import { CODEX_UNAVAILABLE, codexExecutable } from './env'
 import { createProvider, redactSecrets } from './provider'
 import { aiProviderSource, bindCustomOrigin, boundCustomOrigin, currentProvider, providerView, readPresetHeaders, readPresetKey, writePresetHeaders } from './providerConfig'
-import { AI_PRESETS, aiProviderSetSchema, checkBaseUrl, pickModels, type AiProviderSettings, type ResolvedAiProvider } from '@shared/aiProviders'
+import { AI_PRESET_IDS, AI_PRESETS, aiProviderSetSchema, checkBaseUrl, isCodexRoutineModel, pickModels, type AiProviderSettings, type ResolvedAiProvider } from '@shared/aiProviders'
 import { listQueue } from './queue'
 import { discardPlanItem, planReminded } from '../services/aiPlans'
 import { planItemSchema, planRemindedSchema } from '@shared/aiPlans'
@@ -35,7 +38,9 @@ import { discardDraft } from './drafts'
 import { createMemory, deleteMemory, forgetAllMemory, getMemory, memoryList, resolveDerived, setMemoryStatus, updateMemory } from './memory'
 import { todayISO } from '@shared/dates'
 import * as store from './store'
-import type { AiProvider } from './types'
+import { AiProviderError, type AiProvider } from './types'
+import { captureRunner } from './capture/runner'
+import { stopBankAi } from './capture/bankCategoriseAi'
 
 type Handle = (channel: string, fn: (payload: unknown) => unknown, minRole?: Role) => void
 interface Company {
@@ -88,6 +93,11 @@ export const aiRuns = new AgentRuns()
 
 export const defaultProviderFactory: ProviderFactory = ({ apiKey, mock, provider, headers }) => {
   if (mock) return new MockProvider(demoScript, { models: ['gpt-6.1-sol', 'gpt-6-luna', 'mock-model'], delayMs: 20, chunk: 6 })
+  if (provider.preset === 'codex') {
+    const bin = codexExecutable()
+    if (!bin) throw new Error(CODEX_UNAVAILABLE)
+    return new CodexProvider(bin)
+  }
   return createProvider(provider, apiKey, headers)
 }
 
@@ -108,16 +118,19 @@ export function modelsStale(settings: AiSettings, preset: string): boolean {
 
 export function settingsView(settings: AiSettings, secrets: SecretStore, mock: boolean): AiSettingsView {
   const provider = providerView(secrets)
+  const needsCodexModel = provider.preset === 'codex' && codexNeedsRoutineModel(settings)
+  const needsModel = !settings.defaultModel || (!mock && modelsStale(settings, provider.preset)) || needsCodexModel
   const blocker =
-    settingsBlocker(settings) ??
+    settingsBlocker(settings, provider.preset) ??
     (mock ? null : provider.urlProblem) ??
     (!provider.keyPresent && !mock && provider.needsKey ? 'Add an API key' : null) ??
+    (needsCodexModel ? CODEX_ROUTINE_MODEL_MESSAGE : null) ??
     (!settings.defaultModel ? PICK_MODEL_MESSAGE : null) ??
     (!mock && modelsStale(settings, provider.preset) ? REPICK_MODEL_MESSAGE : null)
   return {
     settings,
     provider,
-    needsModel: !settings.defaultModel || (!mock && modelsStale(settings, provider.preset)),
+    needsModel,
     keyPresent: provider.keyPresent,
     keyHint: provider.keyHint,
     secureStorageAvailable: secrets.available(),
@@ -171,6 +184,13 @@ export function registerAiIpc(handle: Handle, deps: AiIpcDeps): void {
   const view = (): AiSettingsView => settingsView(getAiSettings(db()), deps.secrets(), deps.mock())
   const provider = (): AiProvider => buildProvider(factory, deps.secrets(), deps.mock())
   const preset = (): AiProviderSettings['preset'] => aiProviderSource().read().preset
+  const stopAi = (appWide = false): void => {
+    const c = deps.company()
+    if (appWide) aiRuns.cancelAll()
+    else aiRuns.cancelScope(c.slug)
+    stopBankAi(appWide ? undefined : c.slug)
+    captureRunner.stop(c.slug, c.db)
+  }
   const idSchema = z.object({ id: z.number().int().positive() })
   const guardKey = (confirmNoUsers: boolean): AppKeyAuditEntry['mode'] => {
     const c = deps.company()
@@ -182,11 +202,21 @@ export function registerAiIpc(handle: Handle, deps: AiIpcDeps): void {
   // ---------- settings ----------
   handle('ai:settings:get', () => view(), 'viewer')
   handle('ai:settings:set', (p) => {
-    patchAiSettings(db(), aiSettingsPatchSchema.parse(p), { modelsFor: preset() })
+    const patch = aiSettingsPatchSchema.parse(p)
+    const pr = preset()
+    if (pr === 'codex' && [patch.defaultModel, patch.fastModel].some((m) => m && !isCodexRoutineModel(m))) {
+      throw new AppError('validation', CODEX_ROUTINE_MODEL_MESSAGE)
+    }
+    const before = getAiSettings(db())
+    const after = patchAiSettings(db(), patch, { modelsFor: pr })
+    if (patch.enabled === false || JSON.stringify(after.privacy) !== JSON.stringify(before.privacy)) stopAi()
     return view()
   }, 'owner')
-  handle('ai:notice:accept', () => {
-    acceptNotice(db(), deps.session().name)
+  handle('ai:notice:accept', (p) => {
+    const { preset: shown } = z.object({ preset: z.enum(AI_PRESET_IDS).optional() }).strict().parse(p ?? {})
+    const pr = preset()
+    if ((shown || pr === 'codex') && shown !== pr) throw new AppError('validation', 'The AI service changed. Read the current data notice and accept it again.')
+    acceptNotice(db(), deps.session().name, pr)
     return view()
   }, 'owner')
   handle('ai:key:canSet', (p) => {
@@ -200,8 +230,10 @@ export function registerAiIpc(handle: Handle, deps: AiIpcDeps): void {
     // The key goes with the service the screen shows; one not saved yet would get another
     // service's key (and send it to that service's server).
     if (shown && shown !== pr) throw new Error(SAVE_SERVICE_FIRST)
+    if (pr === 'codex') throw new AppError('validation', 'Codex uses your ChatGPT login. Sign in from Codex.')
     const mode = guardKey(confirmNoUsers)
     setApiKey(db(), deps.secrets(), key, pr)
+    stopAi(true)
     if (pr === 'custom') bindCustomOrigin(deps.secrets(), currentProvider(deps.secrets()).resolved.baseUrl)
     deps.appAudit({ at: new Date().toISOString(), action: 'set', keyHint: keyHint(key), company: scope(), user: deps.session().name, mode, ...(pr === 'openai' ? {} : { preset: pr }) })
     return view()
@@ -211,6 +243,7 @@ export function registerAiIpc(handle: Handle, deps: AiIpcDeps): void {
     const mode = guardKey(confirmNoUsers)
     const pr = preset()
     clearApiKey(db(), deps.secrets(), pr)
+    stopAi(true)
     deps.appAudit({ at: new Date().toISOString(), action: 'clear', keyHint: null, company: scope(), user: deps.session().name, mode, ...(pr === 'openai' ? {} : { preset: pr }) })
     return view()
   }, 'owner')
@@ -218,18 +251,28 @@ export function registerAiIpc(handle: Handle, deps: AiIpcDeps): void {
   // list, the best listed chat model is picked and saved (audited) — never a hard-coded id. A
   // server that lists nothing leaves the ids alone: the user types one.
   handle('ai:testConnection', async (): Promise<AiConnectionResult> => {
-    const s = getAiSettings(db())
+    const companyDb = db()
+    const pr = preset()
+    const user = deps.session()
     try {
       const models = await provider().models()
+      const currentUser = deps.session()
+      if (db() !== companyDb || preset() !== pr || currentUser.name !== user.name || currentUser.role !== user.role) {
+        throw new Error('The company, user or AI service changed during the connection check. Try again.')
+      }
+      const s = getAiSettings(companyDb)
       let picked: AiConnectionResult['picked'] = null
       let now = s
-      const pr = preset()
       const stale = modelsStale(s, pr)
-      const pick = pickModels(models, s)
-      if (pick.found && (stale || (pick.changed && (!s.defaultModel || !models.includes(s.defaultModel) || !s.fastModel || !models.includes(s.fastModel))))) {
+      const codex = pr === 'codex'
+      const pick = pickModels(models, s, codex)
+      if (codex && !pick.found) throw new AiProviderError('This Codex account does not offer a Luna or Terra model.')
+      if (pick.found && (stale || pick.changed)) {
         // Checked against this service's own list: the ids are now this service's, even unchanged.
-        now = patchAiSettings(db(), { defaultModel: pick.defaultModel, fastModel: pick.fastModel }, { modelsFor: pr, force: true })
-        picked = { defaultModel: pick.defaultModel, fastModel: pick.fastModel }
+        const routine = { defaultModel: pick.defaultModel, fastModel: pick.fastModel }
+        const handoffs = codex ? { terraModel: pick.terraModel, deepModel: pick.deepModel } : {}
+        now = patchAiSettings(companyDb, routine, { modelsFor: pr, force: true, ...handoffs })
+        picked = { ...routine, ...handoffs }
       }
       return { ok: true, models, defaultModelFound: models.includes(now.defaultModel), fastModelFound: models.includes(now.fastModel), error: null, picked }
     } catch (err) {
@@ -241,6 +284,7 @@ export function registerAiIpc(handle: Handle, deps: AiIpcDeps): void {
   // ---------- the AI service (Phase 3a): app-wide, guarded like the key ----------
   handle('ai:provider:set', (p) => {
     const input = aiProviderSetSchema.parse(p)
+    if (input.preset === 'codex' && !codexExecutable()) throw new AppError('not_permitted', CODEX_UNAVAILABLE)
     const mode = guardKey(input.confirmNoUsers)
     const preset = AI_PRESETS[input.preset]
     let baseUrl: string | null = null
@@ -287,6 +331,7 @@ export function registerAiIpc(handle: Handle, deps: AiIpcDeps): void {
     }
     const headersChanged = JSON.stringify(headers) !== JSON.stringify(beforeHeaders)
     if (JSON.stringify(after) === JSON.stringify(before) && !headersChanged && !keyCleared) return view()
+    stopAi(true)
     if (headersChanged) writePresetHeaders(secrets, preset.id, headers)
     if (preset.id === 'custom' && baseUrl) bindCustomOrigin(secrets, baseUrl)
     source.write(after, deps.session().name)
@@ -344,10 +389,22 @@ export function registerAiIpc(handle: Handle, deps: AiIpcDeps): void {
     const c = deps.company()
     const v = view()
     if (!v.ready) throw new Error(v.blocker ?? AI_OFF_MESSAGE)
+    const savedProvider = JSON.stringify(aiProviderSource().read())
+    const privacy = JSON.stringify(v.settings.privacy)
+    const authorized = (): boolean => {
+      if (deps.roleNow?.() === null || JSON.stringify(aiProviderSource().read()) !== savedProvider) return false
+      try {
+        if (db() !== c.db) return false
+        const current = getAiSettings(c.db)
+        return settingsBlocker(current, v.provider.preset) === null && JSON.stringify(current.privacy) === privacy
+      } catch {
+        return false
+      }
+    }
     const turn = startTurn(
       {
         db: c.db, company: c.info, provider: provider(), registry, settings: v.settings, user: deps.session(), roleNow: deps.roleNow, canSeeProfit: deps.canSeeProfit,
-        emit: deps.emit, runs: aiRuns, scope: c.slug
+        authorized, emit: deps.emit, runs: aiRuns, scope: c.slug
       },
       input
     )

@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { upcomingDeadlines } from '../compliance'
 import {
-  emptySetupDraft, setupCompanyInfo, setupPayload, setupStepErrors, setupUi, simpleSetupSchema, startDateOf, type SetupDraft
+  emptySetupDraft, setupCompanyInfo, setupPayload, setupStepErrors, setupUi, simpleSetupSchema, type SetupDraft
 } from './setup'
 
 const TODAY = '2026-10-13'
 const GSTIN_MH = '27AAPFU0939F1ZV'
 
 const draft = (over: Partial<SetupDraft> = {}): SetupDraft => ({
-  ...emptySetupDraft(), name: 'Ramesh Kirana', businessType: 'retail', gst: 'no', stock: true, fresh: true, ...over
+  ...emptySetupDraft(), name: 'Ramesh Kirana', businessType: 'retail', gst: 'no', startDate: TODAY, ...over
 })
 
 describe('setup wizard checks', () => {
@@ -24,27 +24,29 @@ describe('setup wizard checks', () => {
     expect(setupStepErrors(draft({ gst: 'composition' }), 'gst', TODAY)).toEqual({ gstin: 'errors.setup.gstinNeeded' })
     expect(setupStepErrors(draft({ gst: 'composition', gstin: GSTIN_MH }), 'gst', TODAY)).toEqual({})
     expect(setupStepErrors(draft({ gst: 'not_sure' }), 'gst', TODAY)).toEqual({})
-    expect(setupStepErrors({ ...draft(), stock: null }, 'stock', TODAY)).toEqual({ stock: 'errors.setup.stockNeeded' })
-    expect(setupStepErrors(draft({ start: 'earlier', earlierDate: '' }), 'start', TODAY)).toEqual({ earlierDate: 'errors.setup.startDateNeeded' })
-    expect(setupStepErrors(draft({ start: 'earlier', earlierDate: '2026-12-01' }), 'start', TODAY)).toEqual({ earlierDate: 'errors.setup.startInFuture' })
-    expect(setupStepErrors({ ...draft(), fresh: null }, 'start', TODAY)).toEqual({ fresh: 'errors.setup.freshNeeded' })
-  })
-
-  it('start choices in plain words → dates', () => {
-    expect(startDateOf({ start: 'fy', earlierDate: '' }, TODAY)).toBe('2026-04-01')
-    expect(startDateOf({ start: 'fy', earlierDate: '' }, '2027-02-01')).toBe('2026-04-01')
-    expect(startDateOf({ start: 'today', earlierDate: '' }, TODAY)).toBe(TODAY)
-    expect(startDateOf({ start: 'earlier', earlierDate: '2025-07-01' }, TODAY)).toBe('2025-07-01')
+    expect(setupStepErrors(draft({ startDate: '' }), 'start', TODAY)).toEqual({ startDate: 'errors.setup.startDateNeeded' })
+    expect(setupStepErrors(draft({ startDate: '2026-02-30' }), 'start', TODAY)).toEqual({ startDate: 'errors.setup.startDateNeeded' })
+    expect(setupStepErrors(draft({ startDate: '2026-12-01' }), 'start', TODAY)).toEqual({ startDate: 'errors.setup.startInFuture' })
   })
 })
 
 describe('setup → company', () => {
+  it('requires a real date in a supported financial year in both the wizard and IPC', () => {
+    for (const startDate of ['2026-02-29', '1990-03-31']) {
+      const input = draft({ startDate })
+      expect(setupStepErrors(input, 'start', TODAY).startDate).toBeDefined()
+      expect(simpleSetupSchema.safeParse(setupPayload(input, TODAY)).success).toBe(false)
+    }
+    const first = simpleSetupSchema.parse(setupPayload(draft({ startDate: '1990-04-01' }), TODAY))
+    expect(setupCompanyInfo(first).booksFrom).toBe(1990)
+  })
+
   it('unregistered and "not sure" mean no GST anywhere, from the start date', () => {
     for (const gst of ['no', 'not_sure'] as const) {
-      const s = simpleSetupSchema.parse(setupPayload(draft({ gst, start: 'earlier', earlierDate: '2025-07-01' }), TODAY))
+      const s = simpleSetupSchema.parse(setupPayload(draft({ gst, startDate: '2025-07-01' }), TODAY))
       const info = setupCompanyInfo(s)
       expect(info).toMatchObject({ gstRegistrationType: 'unregistered', gstin: null, gstRegistrationSince: '2025-07-01', gstPreviousRegistrationType: null, booksFrom: 2025, booksBeginDate: '2025-07-01' })
-      expect(setupUi(s)).toEqual({ mode: 'simple', setup: { businessType: 'retail', gst, stock: true }, startedFresh: true })
+      expect(setupUi(s)).toEqual({ mode: 'simple', setup: { businessType: 'retail', gst, stock: true }, startedFresh: false })
     }
   })
 
@@ -52,15 +54,16 @@ describe('setup → company', () => {
     expect(simpleSetupSchema.safeParse(setupPayload(draft({ gst: 'regular' }), TODAY)).success).toBe(false)
     expect(simpleSetupSchema.safeParse({ ...setupPayload(draft({ gst: 'regular', gstin: GSTIN_MH, filing: 'monthly' }), TODAY), stateCode: '29' }).success).toBe(false)
     const s = simpleSetupSchema.parse(setupPayload(draft({ gst: 'regular', gstin: GSTIN_MH, filing: 'quarterly' }), TODAY, 'accountant'))
-    expect(setupCompanyInfo(s)).toMatchObject({ gstRegistrationType: 'regular', gstin: GSTIN_MH, booksFrom: 2026, gstRegistrationSince: '2026-04-01' })
+    expect(setupCompanyInfo(s)).toMatchObject({ gstRegistrationType: 'regular', gstin: GSTIN_MH, booksFrom: 2026, gstRegistrationSince: TODAY })
     expect(setupUi(s).mode).toBe('accountant')
   })
 
-  it('"Today" for a continuing business begins the books today (booksBeginDate), in the FY that contains it', () => {
-    const s = simpleSetupSchema.parse(setupPayload(draft({ start: 'today', fresh: false }), TODAY))
+  it('uses the chosen date and stock preset, with openings available for a past start', () => {
+    const s = simpleSetupSchema.parse(setupPayload(draft({ businessType: 'services' }), TODAY))
     expect(setupCompanyInfo(s)).toMatchObject({ booksFrom: 2026, booksBeginDate: TODAY, gstRegistrationSince: TODAY })
-    const fy = simpleSetupSchema.parse(setupPayload(draft({ start: 'fy' }), TODAY))
-    expect(setupCompanyInfo(fy).booksBeginDate).toBe('2026-04-01')
+    expect(s).toMatchObject({ stock: false, fresh: true })
+    const earlier = simpleSetupSchema.parse(setupPayload(draft({ startDate: '2026-04-01' }), TODAY))
+    expect(earlier).toMatchObject({ startDate: '2026-04-01', stock: true, fresh: false })
   })
 
   it('a GSTIN typed before switching to "No" is dropped, never stored', () => {

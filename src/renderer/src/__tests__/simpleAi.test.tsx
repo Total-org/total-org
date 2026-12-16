@@ -15,7 +15,7 @@ import { AssistantPanel, useAssistantPanel } from '../components/ai/AssistantPan
 import { useNav, useSession } from '../state/stores'
 import { DockModeContext, isPanelOpen } from '../components/kit'
 import { a11yProblems } from './helpers/a11yProblems'
-import { providerViewOf } from '@shared/aiProviders'
+import { providerViewOf, type AiProviderSetInput } from '@shared/aiProviders'
 
 const invoke = vi.fn()
 let listener: ((e: unknown) => void) | null = null
@@ -78,8 +78,11 @@ beforeEach(() => {
       case 'ai:key:clear': return { ok: true, data: view }
       case 'ai:testConnection': return { ok: true, data: test }
       case 'ai:provider:set': {
-        const p = payload as { preset: 'ollama' | 'custom'; baseUrl?: string | null; caps?: AiSettingsView['provider']['caps'] }
-        view = { ...view, provider: providerViewOf({ preset: p.preset, baseUrl: p.baseUrl ?? null, caps: p.caps ?? null }) }
+        const p = payload as AiProviderSetInput
+        view = {
+          ...view,
+          provider: { ...providerViewOf({ preset: p.preset, baseUrl: p.baseUrl ?? null, caps: p.caps ?? null }), codexAvailable: view.provider.codexAvailable }
+        }
         return { ok: true, data: view }
       }
       case 'ai:usage': return { ok: true, data: usage }
@@ -486,7 +489,7 @@ describe('the AI panel in plain words (simple mode)', () => {
 })
 
 describe('the capture estimate in plain words', () => {
-  const est: CaptureEstimate = { items: 3, ids: [1, 2, 3], maskIds: true, pseudonymise: false, pages: 4, inputTokens: 9000, outputTokens: 1500, costMicroUsd: 30_000, model: 'gpt-5', unmaskable: 1, blocker: null }
+  const est: CaptureEstimate = { items: 3, ids: [1, 2, 3], approvalToken: 'estimate-token', maskIds: true, pseudonymise: false, pages: 4, inputTokens: 9000, outputTokens: 1500, costMicroUsd: 30_000, model: 'gpt-5', unmaskable: 1, blocker: null }
   it('"About ₹X to read N bills" first; pages, model and tokens behind Details', async () => {
     rates = [{ id: 1, date: '2026-01-01', currencyCode: 'USD', rateMicro: 84_100_000, note: null }]
     const onConfirm = vi.fn()
@@ -599,6 +602,28 @@ describe('Settings → AI helper: which AI service (Phase 3a)', () => {
       expect(calls('ai:provider:set')).toEqual([{ preset: 'custom', baseUrl: 'https://llm.example.com/v1', caps: { tools: false, structured: true, images: false, files: false }, confirmNoUsers: false }])
     )
     await waitFor(() => expect(screen.getByTestId('simple-ai-provider-cannot').textContent).toContain('look at your books and prepare entries'))
+  })
+
+  it('Codex checks the ChatGPT connection without using a key typed for another service', async () => {
+    view = baseView({ provider: { ...providerViewOf(), codexAvailable: true } })
+    wrap(<AiHelper />)
+    fireEvent.change(await screen.findByTestId('simple-ai-key-input'), { target: { value: 'sk-test-previous-provider' } })
+    fireEvent.click(screen.getByTestId('simple-ai-provider-codex'))
+    fireEvent.click(screen.getByTestId('simple-ai-provider-save'))
+    await screen.findByText('Codex connection')
+    expect(screen.getByTestId('simple-ai-notice-where').textContent).toContain('to OpenAI through your ChatGPT account')
+    expect(screen.queryByTestId('simple-ai-key-input')).toBeNull()
+    const button = screen.getByTestId<HTMLButtonElement>('simple-ai-check')
+    await waitFor(() => expect(button.disabled).toBe(false))
+    fireEvent.click(button)
+    await screen.findByTestId('simple-ai-check-ok')
+    expect(calls('ai:key:set')).toHaveLength(0)
+    expect(calls('ai:testConnection')).toHaveLength(1)
+    fireEvent.click(screen.getByTestId('simple-ai-provider-groq'))
+    fireEvent.click(screen.getByTestId('simple-ai-provider-save'))
+    const nextKey = await screen.findByTestId<HTMLInputElement>('simple-ai-key-input')
+    expect(nextKey.value).toBe('')
+    expect(screen.queryByTestId('simple-ai-check-ok')).toBeNull()
   })
 
   it('a capability refusal from main is said in plain words', async () => {

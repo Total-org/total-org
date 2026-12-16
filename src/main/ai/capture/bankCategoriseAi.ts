@@ -19,6 +19,14 @@ import type { AskResidual } from './bankCategorise'
 
 const sha256 = (t: string): string => createHash('sha256').update(t, 'utf8').digest('hex')
 
+const activeRequests = new Map<AbortController, string>()
+
+export function stopBankAi(scope?: string): void {
+  for (const [controller, company] of activeRequests) {
+    if (scope === undefined || company === scope) controller.abort()
+  }
+}
+
 export const CATEGORISE_INSTRUCTIONS = [
   "You place bank statement lines of an Indian business into its books' ledgers.",
   'For each line, pick the ledger id from THAT line\'s own candidates — never an id that is not listed for it — or null when none clearly fits.',
@@ -33,8 +41,17 @@ export interface ResidualDeps {
   signal?: AbortSignal
 }
 
-export function residualAsker(deps: ResidualDeps): AskResidual {
-  return (lines, residual) => askModel(deps, lines, residual)
+export function residualAsker(deps: ResidualDeps, scope: string): AskResidual {
+  return async (lines, residual) => {
+    const controller = new AbortController()
+    activeRequests.set(controller, scope)
+    try {
+      const signal = deps.signal ? AbortSignal.any([controller.signal, deps.signal]) : controller.signal
+      return await askModel({ ...deps, signal }, lines, residual)
+    } finally {
+      activeRequests.delete(controller)
+    }
+  }
 }
 
 async function askModel(deps: ResidualDeps, lines: CatLine[], residual: CategoryProposal[]): Promise<{ lineId: number; ledgerId: number | null; reason: string }[]> {
@@ -65,7 +82,9 @@ async function askModel(deps: ResidualDeps, lines: CatLine[], residual: Category
   const t0 = Date.now()
   let res
   try {
+    if (deps.signal?.aborted) throw new AiAbortError()
     res = await provider.chat({ model, instructions: CATEGORISE_INSTRUCTIONS, input, tools: [], responseFormat: format, maxOutputTokens: 4000, signal: deps.signal })
+    if (deps.signal?.aborted) throw new AiAbortError()
   } catch (err) {
     const aborted = err instanceof AiAbortError || !!deps.signal?.aborted
     store.setOutboundStatus(db, outboundId, aborted ? 'cancelled' : 'error')

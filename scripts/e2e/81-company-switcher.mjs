@@ -1,7 +1,7 @@
 // Scenario 81 — A8 part 2 (audit 2026-11 UX-12): switching company without the round trip.
 //   1. The accountant demo company is open; ⌘O opens the switcher: no other company yet, so it
 //      says so and offers "All businesses…", which closes the books on the company list.
-//   2. The company list: Demo Traders (opened last) is first, and "Set up your business" is not
+//   2. The company list: Demo Traders (opened last) is first, and "Create company" is not
 //      the main button while a company exists. A second company is made with the full form.
 //   3. From Second Co, ⌘O lists Demo Traders; typing "demo" + Enter opens it — the Gateway of Demo
 //      Traders, through the company list's own open (no stop on the list screen in between).
@@ -30,6 +30,11 @@ await scenario('81-company-switcher', async (h) => {
   assert(!(cls ?? '').includes('t-btn-primary'), `the setup wizard is not the primary button (class ${cls})`)
   const first = await page.$eval('[data-screen="company-select"] .kbar-row', (el) => el.textContent ?? '')
   assert(first.includes('Demo Traders'), `the company opened last is first (got ${first})`)
+  await h.click('btn-company-setup')
+  await h.fill('setup-name', 'Draft Company')
+  await h.click('setup-next')
+  await page.keyboard.press('Escape')
+  await page.getByTestId('btn-company-setup').waitFor()
   await h.shot('02-company-list')
   await h.createCompanyUI('Second Co')
   const current = () => page.evaluate(() => document.querySelector('header button[aria-label$="company details"]')?.getAttribute('aria-label') ?? '')
@@ -52,4 +57,16 @@ await scenario('81-company-switcher', async (h) => {
   await page.waitForSelector('[data-testid="input-company-switch"]', { state: 'detached', timeout: 5000 })
   assertEq(await page.locator('[data-screen="gateway"]').count(), 1, 'still on the Gateway')
   assert((await current()).startsWith('Demo Traders'), 'still in Demo Traders')
+
+  // A click selects a row in the company list. A double-click opens that company.
+  await openSwitcher()
+  await h.click('company-switch-all')
+  await h.waitScreen('company-select')
+  const second = page.getByTestId('company-row-second-co')
+  await second.click()
+  assertEq(await second.getAttribute('data-active'), 'true', 'click selects Second Co')
+  assertEq(await page.locator('[data-screen="company-select"]').count(), 1, 'single click keeps the company list open')
+  await second.dblclick()
+  await h.waitScreen('gateway', 20000)
+  assert((await current()).startsWith('Second Co'), 'double-click opens Second Co')
 })

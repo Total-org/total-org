@@ -9,6 +9,7 @@ import {
 } from '@shared/aiProviders'
 import { APP_SCOPE, type SecretStore } from '../services/secrets'
 import { keyHint } from './settings'
+import { CODEX_UNAVAILABLE, codexExecutable } from './env'
 
 /** Where the choice is kept. The app uses the app-settings file; dbtests an in-memory one. */
 export interface AiProviderSource {
@@ -85,6 +86,9 @@ export const CUSTOM_ORIGIN_MOVED = 'The address of the AI service changed outsid
 export function currentProvider(store: SecretStore): CurrentProvider {
   const settings = source.read()
   const resolved = resolveAiProvider(settings, FIXED_ENDPOINTS)
+  if (resolved.preset === 'codex') {
+    return { settings, resolved: { ...resolved, urlProblem: codexExecutable() ? null : CODEX_UNAVAILABLE }, apiKey: null, headers: {} }
+  }
   // A custom service's key and headers go only to the origin they were saved for — app-settings.json
   // is plain text, so an address changed there (not through ai:provider:set) gets neither.
   if (resolved.preset === 'custom' && resolved.baseUrl) {
@@ -105,6 +109,7 @@ export function providerView(store: SecretStore): AiProviderView {
   const { urlProblem, ...resolved } = c.resolved
   return {
     ...resolved,
+    codexAvailable: !!codexExecutable(),
     baseUrlOverride: c.settings.baseUrl,
     headerNames: Object.keys(c.headers).sort(),
     keyPresent: !!c.apiKey,

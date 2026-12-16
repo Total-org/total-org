@@ -4,7 +4,7 @@
 // exception: it is app-wide, in the secret store (scope 'app', services/secrets.ts), never in a
 // company DB or backup, and only a hint ("…a1b2") is ever returned to the renderer.
 import type { DB } from '../db/connection'
-import { AI_DATA_NOTICE_VERSION, aiSettingsPatchSchema, type AiSettings, type AiSettingsPatch } from '@shared/ai'
+import { AI_DATA_NOTICE_VERSION, CODEX_DATA_NOTICE_VERSION, aiNoticeCurrent, aiSettingsPatchSchema, type AiSettings, type AiSettingsPatch } from '@shared/ai'
 import { presetKeySecret, type AiPresetId } from '@shared/aiProviders'
 import { APP_SCOPE, type SecretStore } from '../services/secrets'
 import { writeAudit } from '../services/audit'
@@ -47,10 +47,14 @@ function writeSettings(db: DB, s: AiSettings): void {
 }
 
 /** Apply a validated patch. Turning AI on needs the data notice accepted first. */
-export function patchAiSettings(db: DB, raw: AiSettingsPatch, opts: { modelsFor?: string; force?: boolean } = {}): AiSettings {
+export function patchAiSettings(
+  db: DB,
+  raw: AiSettingsPatch,
+  opts: { modelsFor?: string; force?: boolean; terraModel?: string | null; deepModel?: string | null } = {}
+): AiSettings {
   const patch = aiSettingsPatchSchema.parse(raw)
   const before = getAiSettings(db)
-  if (patch.enabled && (!before.noticeAcceptedAt || before.noticeVersion !== AI_DATA_NOTICE_VERSION)) {
+  if (patch.enabled && !aiNoticeCurrent(before, opts.modelsFor ?? 'openai')) {
     throw new Error('Read and accept the data notice before turning the assistant on')
   }
   const after: AiSettings = {
@@ -58,6 +62,8 @@ export function patchAiSettings(db: DB, raw: AiSettingsPatch, opts: { modelsFor?
     ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
     ...(patch.defaultModel ? { defaultModel: patch.defaultModel } : {}),
     ...(patch.fastModel ? { fastModel: patch.fastModel } : {}),
+    ...(opts.terraModel !== undefined ? { terraModel: opts.terraModel } : {}),
+    ...(opts.deepModel !== undefined ? { deepModel: opts.deepModel } : {}),
     ...(patch.maxSteps ? { maxSteps: patch.maxSteps } : {}),
     ...(patch.useMemory !== undefined ? { useMemory: patch.useMemory } : {}),
     ...(patch.usdRateMicro !== undefined ? { usdRateMicro: patch.usdRateMicro } : {}),
@@ -78,9 +84,12 @@ export function patchAiSettings(db: DB, raw: AiSettingsPatch, opts: { modelsFor?
   return after
 }
 
-export function acceptNotice(db: DB, userName: string | null): AiSettings {
+export function acceptNotice(db: DB, userName: string | null, preset: AiPresetId = 'openai'): AiSettings {
   const before = getAiSettings(db)
-  const after: AiSettings = { ...before, noticeAcceptedAt: new Date().toISOString(), noticeAcceptedBy: userName, noticeVersion: AI_DATA_NOTICE_VERSION }
+  const after: AiSettings = {
+    ...before, noticeAcceptedAt: new Date().toISOString(), noticeAcceptedBy: userName, noticeVersion: AI_DATA_NOTICE_VERSION,
+    ...(preset === 'codex' ? { codexNoticeVersion: CODEX_DATA_NOTICE_VERSION } : {})
+  }
   db.transaction(() => {
     writeSettings(db, after)
     writeAudit(db, 'ai_settings', 0, 'update', before, after)

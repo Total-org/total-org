@@ -70,14 +70,14 @@ beforeEach(() => {
   chairId = item('Office Chair', 18, [0, 0], { hsn: '9401' })
   cabinetId = item('Steel Filing Cabinet', 12, [0, 0], { hsn: '9403' })
   env = {
-    db, company: INFO, slug: 'test', filesDir: captureFilesDir(dir), provider: () => provider, settings, blocker: () => null, images: passthroughImages, today: () => TODAY
+    db, company: INFO, slug: 'test', filesDir: captureFilesDir(dir), provider: () => provider, settings, approvalScope: () => 'test-provider', blocker: () => null, images: passthroughImages, today: () => TODAY
   }
 })
 
 const add = (name: string, bytes: Buffer, origin: 'picker' | 'drop' | 'folder' = 'drop') => addCaptureFile(db, captureFilesDir(dir), { name, bytes, origin, addedBy: 'Arun' })
 
 async function run(ids_: number[]): Promise<void> {
-  for (const id of ids_) patchItem(db, id, { status: 'pending', approvedBy: 'Arun' }, true)
+  for (const id of ids_) patchItem(db, id, { status: 'pending', approvedBy: 'Arun', approvalScope: env.approvalScope() }, true)
   runner.kick(env)
   await runner.idle('test')
 }
@@ -308,6 +308,18 @@ describe('bill → purchase draft', () => {
 })
 
 describe('the queue survives restarts and can be stopped', () => {
+  it('asks for approval again if the service changes during document preparation', async () => {
+    const { item } = await add('bill.pdf', pdf(FIXTURE_BILL_LINES))
+    let scope = 'ollama'
+    env.approvalScope = () => scope
+    patchItem(db, item!.id, { status: 'pending', approvedBy: 'Arun', approvalScope: scope }, true)
+    expect(runner.kick(env)).toBe(true)
+    scope = 'codex'
+    await runner.idle('test')
+    expect(provider.requests).toHaveLength(0)
+    expect(getItem(db, item!.id)).toMatchObject({ status: 'queued', approvalScope: null })
+  })
+
   it('processing → pending on open; stop returns approved items to queued; cancel marks one', async () => {
     const a = (await add('a.pdf', pdf(FIXTURE_BILL_LINES))).item!
     const b = (await add('b.png', PNG)).item!
@@ -334,7 +346,7 @@ describe('the queue survives restarts and can be stopped', () => {
       return original(req, h)
     }
     env.provider = () => slow
-    for (const id of [a.id, b.id]) patchItem(db, id, { status: 'pending', approvedBy: 'Arun' }, true)
+    for (const id of [a.id, b.id]) patchItem(db, id, { status: 'pending', approvedBy: 'Arun', approvalScope: env.approvalScope() }, true)
     runner.kick(env)
     await new Promise((r) => setTimeout(r, 20))
     expect(getItem(db, a.id)!.status).toBe('processing')
@@ -562,7 +574,7 @@ describe('bank statement → categorised drafts → save reconciles the line', (
         '07/08/2025,IMPS/RENT AUG SHOP/998877,I1,"25,000.00",,'
       ].join('\n')
     })
-    const cat = await categoriseStatement({ db, today: TODAY, ask: residualAsker({ db, provider: () => provider, settings: settings(), today: TODAY }) }, ids.bank)
+    const cat = await categoriseStatement({ db, today: TODAY, ask: residualAsker({ db, provider: () => provider, settings: settings(), today: TODAY }, 'test') }, ids.bank)
     expect(cat.aiUsed).toBe(true)
     const by = (d: string) => cat.rows.find((r) => r.description.startsWith(d))!
     expect(by('ACH')).toMatchObject({ ledgerId: ids.power, kind: 'payment', source: 'history' })

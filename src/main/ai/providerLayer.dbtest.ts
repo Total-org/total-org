@@ -99,6 +99,30 @@ describe('AI service choice through ai:* IPC', () => {
     expect(audit()).toHaveLength(auditBefore)
   })
 
+  it('requires Codex-specific consent and refuses a Codex provider outside the development launch', async () => {
+    oldOpenAiUser()
+    const codex = { preset: 'codex', baseUrl: null, caps: null } as const
+    const auditBefore = audit().length
+    await expect(call('ai:provider:set', { ...codex, confirmNoUsers: true })).rejects.toThrow(/local Total development session/)
+    expect(source.value.preset).toBe('openai')
+    expect(audit()).toHaveLength(auditBefore)
+
+    // A settings file moved from development still cannot start Codex here.
+    source.value = codex
+    expect(await call('ai:settings:get')).toMatchObject({ ready: false, blocker: expect.stringContaining('accept the Codex data notice') })
+    await expect(call('ai:notice:accept', { preset: 'openai' })).rejects.toThrow(/AI service changed/)
+    await expect(call('ai:settings:set', { enabled: true })).rejects.toThrow(/Read and accept/)
+    expect(audit()).toHaveLength(auditBefore)
+    const accepted = await call('ai:notice:accept', { preset: 'codex' })
+    expect(accepted).toMatchObject({
+      ready: false, blocker: expect.stringContaining('local Total development session'),
+      settings: { codexNoticeVersion: 1 }, provider: { codexAvailable: false, keyPresent: false }
+    })
+    expect(audit()).toHaveLength(auditBefore + 1)
+    expect(await call('ai:testConnection')).toMatchObject({ ok: false, error: expect.stringContaining('local Total development session') })
+    expect(built).toHaveLength(0)
+  })
+
   it('a new company has no model until the list gives one; a list with no chat model (or none) leaves it to be typed', async () => {
     expect(getAiSettings(db)).toMatchObject({ defaultModel: '', fastModel: '' })
     provider = new MockProvider([], { models: [] })
