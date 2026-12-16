@@ -44,3 +44,21 @@ describe('capture migration — capture_items and the capture draft source', () 
     expect(db.prepare('SELECT status, pages, attempts FROM capture_items WHERE id = ?').get(id)).toEqual({ status: 'queued', pages: 1, attempts: 0 })
   })
 })
+
+it('requires fresh approval for pending and interrupted captures after upgrading from schema 63', () => {
+  const db = freshPartialDb(63)
+  const insert = db.prepare(
+    'INSERT INTO capture_items (file_name, mime, size, sha256, stored_path, origin, status, approved_by) VALUES (?, ?, 1, ?, ?, ?, ?, ?)'
+  )
+  insert.run('pending.pdf', 'application/pdf', 'pending', 'pending.pdf', 'picker', 'pending', 'Owner')
+  insert.run('processing.pdf', 'application/pdf', 'processing', 'processing.pdf', 'picker', 'processing', 'Owner')
+  insert.run('saved.pdf', 'application/pdf', 'saved', 'saved.pdf', 'picker', 'saved', 'Owner')
+
+  migrate(db)
+
+  expect(db.prepare('SELECT file_name, status, approved_by, approval_scope FROM capture_items ORDER BY id').all()).toEqual([
+    { file_name: 'pending.pdf', status: 'queued', approved_by: null, approval_scope: null },
+    { file_name: 'processing.pdf', status: 'queued', approved_by: null, approval_scope: null },
+    { file_name: 'saved.pdf', status: 'saved', approved_by: 'Owner', approval_scope: null }
+  ])
+})
