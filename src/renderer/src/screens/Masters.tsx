@@ -107,7 +107,7 @@ const TABLE_AREA: Partial<Record<MastersTab, string>> = {
 
 // ---------- ledgers ----------
 
-type LedgerRow = Ledger & { groupName: string }
+type LedgerRow = Ledger & { groupName: string; currentBalance: number | null }
 
 export const LEDGER_COLUMNS = defineColumns<LedgerRow>([
   {
@@ -125,9 +125,10 @@ export const LEDGER_COLUMNS = defineColumns<LedgerRow>([
   { id: 'gstin', header: 'GSTIN', kind: 'text', value: (l) => l.gstin ?? '', className: 'font-mono text-muted', width: 170, groupable: false },
   { id: 'pan', header: 'PAN', kind: 'text', value: (l) => l.pan ?? '', className: 'font-mono text-muted', width: 120, groupable: false, defaultHidden: true },
   // WP 8.4: a party's phone (WhatsApp in the form); empty for other accounts.
-  { id: 'phone', header: 'Phone', kind: 'text', value: (l) => l.phone ?? '', className: 'num text-muted', width: 140, groupable: false },
+  { id: 'phone', header: 'Phone', kind: 'text', value: (l) => l.phone ?? '', className: 'num text-muted', width: 140, groupable: false, defaultHidden: true },
+  { id: 'current', header: 'Current Balance', kind: 'money', signed: true, value: (l) => l.currentBalance, width: 160 },
   // Signed dr-positive paise. Not totalled: a sum of mixed openings isn't a figure anyone reads here.
-  { id: 'opening', header: 'Opening', kind: 'money', signed: true, value: (l) => l.openingBalance, width: 160 }
+  { id: 'opening', header: 'Opening Balance', kind: 'money', signed: true, value: (l) => l.openingBalance, width: 160 }
 ])
 
 const LEDGER_VIEW_DEFAULTS = { sort: [{ id: 'name', dir: 'asc' as const }] }
@@ -136,6 +137,9 @@ function LedgersTab({ partiesOnly: partiesInitially = false }: { partiesOnly?: b
   const allLedgers = useLedgers()
   const groups = useGroups()
   const nav = useNav()
+  const to = useSession((s) => s.to)
+  const { data: trialBalance } = useQuery({ queryKey: ['trialBalance', to], queryFn: () => api.reports.trialBalance(to) })
+  const balances = useMemo(() => new Map(trialBalance?.rows.map((r) => [r.ledgerId, r.debit - r.credit])), [trialBalance])
   // WP 8.1: opened from the simple "Customers and suppliers" entry — parties only, until cleared.
   const [partiesOnly, setPartiesOnly] = useState(partiesInitially)
   const ledgers = useMemo(() => {
@@ -149,12 +153,15 @@ function LedgersTab({ partiesOnly: partiesInitially = false }: { partiesOnly?: b
   const groupMap = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups])
   // WP 6.4: multi-select → bulk edit of group / credit terms / price level.
   const bulk = useBulkSelection('ledger', 'masters-ledgers')
+  const [bulkMode, setBulkMode] = useState(false)
 
   // Name, group, any ancestor group, GSTIN or PAN — so "Sales" finds "Local Sale" under Sales
   // Accounts. This search and the group picker run before the table's own view (sort/filters).
   const rows = useMemo<LedgerRow[]>(
-    () => filterLedgers(ledgers, groups, filter, groupFilter).map((l) => ({ ...l, groupName: groupMap.get(l.groupId) ?? '' })),
-    [ledgers, groups, filter, groupFilter, groupMap]
+    () => filterLedgers(ledgers, groups, filter, groupFilter).map((l) => ({
+      ...l, groupName: groupMap.get(l.groupId) ?? '', currentBalance: balances.get(l.id) ?? (trialBalance && !trialBalance.profitHidden ? 0 : null)
+    })),
+    [ledgers, groups, filter, groupFilter, groupMap, balances, trialBalance]
   )
 
   return (
@@ -164,7 +171,7 @@ function LedgersTab({ partiesOnly: partiesInitially = false }: { partiesOnly?: b
           New ledger
         </Button>
       </PageActions>
-      {bulk.bar}
+      {bulkMode && bulk.bar}
       <Panel>
         <DataTable
           viewId="masters-ledgers"
@@ -238,8 +245,16 @@ function LedgersTab({ partiesOnly: partiesInitially = false }: { partiesOnly?: b
             </>
           }
           onRowActivate={(l) => nav.go({ name: 'ledger-statement', ledgerId: l.id })}
-          selection={bulk.selection}
-          toolbarEnd={bulk.historyButton}
+          selection={bulkMode ? bulk.selection : undefined}
+          toolbarEnd={(
+            <>
+              <Button size="sm" variant="ghost" aria-pressed={bulkMode} data-testid="masters-ledgers-bulk-toggle" onClick={() => {
+                bulk.setSelected(new Set())
+                setBulkMode(!bulkMode)
+              }}>{bulkMode ? 'Done selecting' : 'Select for bulk edit'}</Button>
+              {bulk.historyButton}
+            </>
+          )}
           trailing={(l) => (
             <button
               type="button"

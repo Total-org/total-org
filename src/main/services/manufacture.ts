@@ -7,6 +7,7 @@ import {
   type ManufactureDetails, type ManufactureInput, type ManufactureJobWork, type ManufactureOutput
 } from '@shared/manufacture'
 import { fyOf } from '@shared/dates'
+import { mulDivRound } from '@shared/intMath'
 import { costAsOf, voucherLineCosts } from './stockAnalysis'
 import { findOrCreateLedger } from './masters'
 import { getVoucher, saveVoucher, IN_BOOKS, NOT_DELETED, type SaveVoucherResult } from './vouchers'
@@ -105,15 +106,30 @@ export function getManufacture(db: DB, voucherId: number): ManufactureRecord | n
 export interface SaleRateSuggestion {
   /** Paise per whole unit; null = nothing to suggest. */
   ratePaise: number | null
-  source: 'sales' | 'priceList' | null
+  source: 'purchases' | 'sales' | 'priceList' | null
+}
+
+function averagePurchaseRates(db: DB, itemIds: number[], date: string): Map<number, number> {
+  if (itemIds.length === 0) return new Map()
+  const rows = db.prepare(
+    `SELECT il.stock_item_id AS itemId, SUM(il.amount) AS amount, SUM(il.qty_milli) AS qty
+     FROM inventory_lines il
+     JOIN vouchers v ON v.id = il.voucher_id
+     JOIN voucher_types vt ON vt.id = v.voucher_type_id
+     WHERE il.stock_item_id IN (SELECT value FROM json_each(?))
+       AND vt.kind = 'purchase' AND il.direction = 'in' AND il.is_absolute = 0
+       AND il.qty_milli > 0 AND v.date <= ? AND ${IN_BOOKS}
+     GROUP BY il.stock_item_id`
+  ).all(JSON.stringify(itemIds), date) as { itemId: number; amount: number; qty: number }[]
+  return new Map(rows.map((row) => [row.itemId, mulDivRound(row.amount, 1000, row.qty)]))
 }
 
 /**
- * The finished item's average SELLING rate for the Sale Item row: Σ amount ÷ Σ qty over its
- * in-books sales lines in the financial year of `date`; else the latest price-list rate in force
- * on `date` (any price level, lowest level first); else null.
+ * Suggest the finished item's quantity-weighted purchase price up to the voucher date.
+ * For manufactured items with no purchases, use the existing sales and price-list suggestions.
  */
-export function suggestedSaleRate(db: DB, itemId: number, date: string): SaleRateSuggestion {
+export function suggestedSaleRate(db: DB, itemId: number, date: string, purchaseRate = averagePurchaseRates(db, [itemId], date).get(itemId) ?? null): SaleRateSuggestion {
+  if (purchaseRate !== null) return { ratePaise: purchaseRate, source: 'purchases' }
   const fy = fyOf(date)
   const sales = db
     .prepare(
@@ -124,8 +140,8 @@ export function suggestedSaleRate(db: DB, itemId: number, date: string): SaleRat
        WHERE il.stock_item_id = ? AND vt.kind = 'sales' AND il.direction = 'out' AND il.is_absolute = 0
          AND v.date BETWEEN ? AND ? AND ${IN_BOOKS}`
     )
-    .get(itemId, fy.from, fy.to) as { amount: number; qty: number }
-  if (sales.qty > 0) return { ratePaise: Math.round((sales.amount * 1000) / sales.qty), source: 'sales' }
+    .get(itemId, fy.from, date) as { amount: number; qty: number }
+  if (sales.qty > 0) return { ratePaise: mulDivRound(sales.amount, 1000, sales.qty), source: 'sales' }
   const listed = db
     .prepare(
       // The ₹ base slab in force (WP 2.6 rows carry slabs, end dates and currencies), the
@@ -148,6 +164,7 @@ export interface CostPreviewLine {
   /** Average cost per whole unit shown in the row: costPaise ÷ qty when there is a quantity,
    *  else what one unit would cost now. */
   unitCostPaise: number
+  purchaseRatePaise: number | null
   /** On hand before this voucher, thousandths (negative = overdrawn). */
   onHandQtyMilli: number
 }
@@ -165,6 +182,9 @@ export function costPreview(db: DB, q: ManufactureCostPreviewInput): CostPreview
   const r = costAsOf(db, { date: q.date, voucherId: q.voucherId, lines, itemIds: [...new Set(lines.map((l) => l.itemId))] })
   const pos = new Map(r.positions.map((p) => [p.itemId, p]))
   const priced = r.consumption?.lines ?? []
+  const itemIds = new Set(lines.map((l) => l.itemId))
+  if (q.finishedItemId) itemIds.add(q.finishedItemId)
+  const purchases = averagePurchaseRates(db, [...itemIds], q.date)
   return {
     lines: priced.map((l) => {
       const p = pos.get(l.itemId)
@@ -173,11 +193,12 @@ export function costPreview(db: DB, q: ManufactureCostPreviewInput): CostPreview
         qtyMilli: l.qtyMilli,
         costPaise: l.costPaise,
         unitCostPaise: l.qtyMilli > 0 ? Math.round((l.costPaise * 1000) / l.qtyMilli) : (p?.unitCostPaise ?? 0),
+        purchaseRatePaise: purchases.get(l.itemId) ?? null,
         onHandQtyMilli: p?.qtyMilli ?? 0
       }
     }),
     totalPaise: r.consumption?.totalPaise ?? 0,
-    saleRate: q.finishedItemId ? suggestedSaleRate(db, q.finishedItemId, q.date) : { ratePaise: null, source: null }
+    saleRate: q.finishedItemId ? suggestedSaleRate(db, q.finishedItemId, q.date, purchases.get(q.finishedItemId) ?? null) : { ratePaise: null, source: null }
   }
 }
 

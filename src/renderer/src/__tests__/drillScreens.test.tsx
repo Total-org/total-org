@@ -181,6 +181,11 @@ describe('Masters', () => {
   it('Ledgers tab: name → edit window, row → statement', async () => {
     renderScreen(<Masters tab="ledgers" />)
     await waitFor(() => expect(rowsOf('masters-ledgers')).toHaveLength(3), SLOW)
+    await waitFor(() => {
+      const cash = rowsOf('masters-ledgers').find((tr) => tr.dataset.rowId === '5')!
+      expect(cash.textContent).toContain('1,500.00')
+    })
+    expect(screen.queryByTestId('masters-ledgers-select-5')).toBeNull()
     const alpha = rowsOf('masters-ledgers').find((tr) => tr.textContent?.includes('Alpha Stores'))!
     fireEvent.click(within(alpha).getByTestId('ledger-link'))
     await expectEditWindow('Alpha Stores')

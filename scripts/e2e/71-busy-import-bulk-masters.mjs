@@ -207,6 +207,8 @@ await scenario('71-busy-import-bulk-masters', async (h) => {
   const patel = await h.invoke('master:ledgers:create', { name: 'Patel Agencies', groupId: await gid('Sundry Debtors'), openingBalance: 0, creditDays: 45 })
   await h.goto('masters')
   const picks = [sharma.id, gupta.id, patel.id]
+  assertEq(await page.getByTestId(`masters-ledgers-select-${patel.id}`).count(), 0, 'ledger rows start without checkboxes')
+  await h.click('masters-ledgers-bulk-toggle')
   await page.waitForSelector(`[data-testid="masters-ledgers-select-${patel.id}"]`, { timeout: 15000 })
   for (const id of picks) await h.click(`masters-ledgers-select-${id}`)
   assertEq((await page.textContent('[data-testid="masters-ledgers-bulk-count"]'))?.trim(), '3 ledgers selected', 'selection bar counts three')

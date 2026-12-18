@@ -173,6 +173,7 @@ await scenario('38-bulk-attachments', async (h) => {
     await page.waitForSelector('[data-testid="rows-ledger-notes"] tr.dt-row')
     await both('08-ledger-notes')
     await page.keyboard.press('Escape')
+    await h.click('masters-ledgers-bulk-toggle')
     await h.click(`masters-ledgers-select-${buyer}`)
     await h.click(`masters-ledgers-select-${income}`)
     await h.click('masters-ledgers-bulk-edit')

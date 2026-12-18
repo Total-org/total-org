@@ -20,6 +20,8 @@ Things to know about the version numbers:
 
 ## [Unreleased]
 
+**Ledger balances and manufacturing prices**. Masters shows each ledger’s balance at the end of the working period. Bulk selection starts only when you ask for it. Manufacture suggests the average price paid for the chosen item and shows raw materials’ purchase prices alongside their stock costs. Ledger and item pickers match names in either word order.
+
 **Create company**. The five-step wizard shows state names, four business choices, three GST
 choices, and a single start-date field. Review your answers and use Edit to go back to them.
 Press Escape to return to the company list. Click a company to select it and double-click to open it.

@@ -10,12 +10,13 @@ const OPTIONS: PickerOption[] = [
   { id: 3, label: 'Umbrella Retail' }
 ]
 
-function picker(autoFocus: boolean, opts: { onPick?: (id: number | null) => void; openOnArrival?: boolean } = {}): HTMLInputElement {
+function picker(autoFocus: boolean, opts: { onPick?: (id: number | null) => void; onCreate?: (name: string) => void; openOnArrival?: boolean } = {}): HTMLInputElement {
   render(
     <TypeAhead
       options={OPTIONS}
       value={null}
       onPick={opts.onPick ?? (() => undefined)}
+      onCreate={opts.onCreate}
       placeholder="Customer"
       autoFocus={autoFocus}
       openOnArrival={opts.openOnArrival}
@@ -28,6 +29,23 @@ function picker(autoFocus: boolean, opts: { onPick?: (id: number | null) => void
 afterEach(() => cleanup())
 
 describe('TypeAhead on arrival', () => {
+  it('offers the same name when the words are typed in either order', () => {
+    const onPick = vi.fn()
+    const input = picker(false, { onPick })
+    for (const value of ['Krishna Enter', 'Enter Krishna']) {
+      fireEvent.change(input, { target: { value } })
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Krishna Enterprises'])
+      fireEvent.keyDown(input, { key: 'Enter' })
+    }
+    expect(onPick.mock.calls).toEqual([[1], [1]])
+  })
+
+  it('does not offer to create a duplicate when the full name is reversed', () => {
+    const input = picker(false, { onCreate: vi.fn() })
+    fireEvent.change(input, { target: { value: 'Enterprises Krishna' } })
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Krishna Enterprises'])
+  })
+
   it('is focused but closed when it arrives focused', () => {
     const input = picker(true)
     expect(document.activeElement).toBe(input)

@@ -1,6 +1,15 @@
 import type { VoucherKind } from './domain'
 import type { SearchChip, SearchKind } from './searchQuery'
 
+/** Match partial words anywhere in a name, regardless of the order typed. */
+export function nameSearchTerms(query: string): (name: string) => boolean {
+  const terms = query.trim().toLowerCase().split(/\s+/)
+  return (name) => {
+    const lower = name.toLowerCase()
+    return terms.every((term) => lower.includes(term))
+  }
+}
+
 /** A single global-search result (legacy `search:global` shape, kept for API compatibility). */
 export interface SearchHit {
   kind: 'ledger' | 'item' | 'voucher'
