@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { pickTaxLedger, type TaxSide } from '@shared/voucherEdit'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Group, Ledger, StockItem } from '@shared/domain'
 import { createScanDetector } from '@shared/barcode'
+import { nameSearchTerms } from '@shared/search'
 import { partyPickerLedgers, type PartySide } from '@shared/voucherEdit/partyList'
 import { api } from '../lib/client'
 import { inputCls } from './ui'
@@ -33,6 +35,8 @@ export interface PickerOption {
   barcode?: string | null
 }
 
+const nameWordKey = (name: string): string => name.trim().toLowerCase().split(/\s+/).sort().join(' ')
+
 /** Generic type-ahead picker with the amber keyboard bar and an optional inline-create hook. */
 export function TypeAhead({
   options,
@@ -46,7 +50,8 @@ export function TypeAhead({
   onScan,
   onEnterMiss,
   testId,
-  ariaLabel
+  ariaLabel,
+  viewportList = false
 }: {
   options: PickerOption[]
   value: number | null
@@ -67,6 +72,7 @@ export function TypeAhead({
   testId?: string
   /** Accessible name (default: the placeholder) — ignored inside a Field, whose label names it. */
   ariaLabel?: string
+  viewportList?: boolean
 }): React.JSX.Element {
   const listId = useId()
   const inField = useInField()
@@ -92,25 +98,25 @@ export function TypeAhead({
   const simple = useMode() === 'simple'
   const t = useT()
   const wrapRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
 
   const filtered = useMemo(() => {
     const q = text.trim().toLowerCase()
     if (!q || q === selected?.label.toLowerCase()) {
       // Unfiltered list: the first 50, always including the current value (wherever it sits).
-      const head = options.slice(0, 50)
+      const head = viewportList ? options : options.slice(0, 50)
       return selected && !head.some((o) => o.id === selected.id) ? [selected, ...head.slice(0, 49)] : head
     }
-    const matches = options.filter(
-      (o) => o.label.toLowerCase().includes(q) || (o.barcode ? o.barcode.toLowerCase().includes(q) : false)
-    )
+    const matchesName = nameSearchTerms(q)
+    const matches = options.filter((o) => matchesName(o.label) || o.barcode?.toLowerCase().includes(q))
     // Exact barcode match ranks first (scanner input lands here before onScan can even fire).
     matches.sort((a, b) => {
       const aExact = a.barcode && a.barcode.toLowerCase() === q ? 0 : 1
       const bExact = b.barcode && b.barcode.toLowerCase() === q ? 0 : 1
       return aExact - bExact
     })
-    return matches.slice(0, 50)
-  }, [options, text, selected])
+    return viewportList ? matches : matches.slice(0, 50)
+  }, [options, text, selected, viewportList])
 
   /** Index of the current value in the rendered list (0 when none). */
   const selectedIndex = (): number => Math.max(0, selected ? filtered.findIndex((o) => o.id === selected.id) : 0)
@@ -131,7 +137,7 @@ export function TypeAhead({
 
   useEffect(() => {
     const onDoc = (e: MouseEvent): void => {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
+      if (!wrapRef.current?.contains(e.target as Node) && !listRef.current?.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('mousedown', onDoc)
     return () => document.removeEventListener('mousedown', onDoc)
@@ -144,7 +150,90 @@ export function TypeAhead({
     setOpen(false)
   }
 
-  const showCreate = onCreate && text.trim() && !options.some((o) => o.label.toLowerCase() === text.trim().toLowerCase())
+  const typedName = nameWordKey(text)
+  const showCreate = onCreate && typedName && !options.some((o) => nameWordKey(o.label) === typedName)
+  const showList = open && (filtered.length > 0 || !!showCreate)
+  useLayoutEffect(() => {
+    if (!viewportList || !showList) return
+    const position = (): void => {
+      const anchor = wrapRef.current?.getBoundingClientRect()
+      const list = listRef.current
+      if (!anchor || !list) return
+      const top = anchor.bottom + 4
+      const below = window.innerHeight - top - 8
+      const above = anchor.top - 12
+      const opensAbove = below < 120 && above > below
+      Object.assign(list.style, {
+        top: opensAbove ? 'auto' : `${top}px`,
+        bottom: opensAbove ? `${window.innerHeight - anchor.top + 4}px` : 'auto',
+        left: `${anchor.left}px`, width: `${anchor.width}px`,
+        maxHeight: `${Math.max(0, opensAbove ? above : below)}px`
+      })
+    }
+    position()
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    return () => {
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+    }
+  }, [showList, viewportList])
+  useEffect(() => {
+    if (viewportList && showList) listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [active, onCreateRow, showList, viewportList])
+
+  const list = (
+    <div ref={listRef} id={listId} role="listbox" className={`t-menu-in overflow-auto rounded-lg border border-line bg-raised p-1 shadow-elev-2 ${viewportList ? 'fixed z-50' : 'absolute top-full right-0 left-0 z-30 mt-1 max-h-64'}`}>
+      {filtered.map((o, i) => (
+        <div
+          key={o.id}
+          id={`${listId}-${o.id}`}
+          role="option"
+          aria-selected={!onCreateRow && i === active}
+          data-active={!onCreateRow && i === active}
+
+          className="kbar-row cursor-pointer rounded-md px-2.5 py-1.5"
+          onMouseEnter={() => {
+            setActive(i)
+            setOnCreateRow(false)
+          }}
+          onMouseDown={(e) => {
+            e.preventDefault()
+            pick(o)
+          }}
+        >
+          <span className="text-detail">{o.label}</span>
+          {o.sub && <span className="ml-2 text-caption text-muted">{o.sub}</span>}
+        </div>
+      ))}
+      {showCreate && (
+        <div
+          id={`${listId}-create`}
+          role="option"
+          aria-selected={onCreateRow}
+          data-create="true"
+          data-active={onCreateRow}
+          data-testid={testId ? `${testId}-create` : undefined}
+          className="kbar-row mt-1 cursor-pointer rounded-md border-t border-line px-2.5 py-1.5 text-detail font-medium text-amber"
+          onMouseEnter={() => setOnCreateRow(true)}
+          onMouseDown={(e) => {
+            e.preventDefault()
+            onCreate(text.trim())
+            setOpen(false)
+            setOnCreateRow(false)
+            setText(selected?.label ?? '')
+          }}
+        >
+          {simple ? t('simple.picker.create', { name: text.trim() }) : <>Create “{text.trim()}”</>}
+        </div>
+      )}
+      {showCreate && filtered.length === 0 && !onCreateRow && (simple || enterMissed) && (
+        <div className="px-3 pb-1.5 text-caption text-muted" data-testid={testId ? `${testId}-nomatch` : undefined}>
+          {simple ? t('simple.picker.noMatch', { name: text.trim() }) : 'No match — ↓ to create'}
+        </div>
+      )}
+    </div>
+  )
 
   return (
     <div ref={wrapRef} className={`relative ${className ?? ''}`}>
@@ -254,58 +343,7 @@ export function TypeAhead({
           }
         }}
       />
-      {open && (filtered.length > 0 || showCreate) && (
-        <div id={listId} role="listbox" className="t-menu-in absolute top-full right-0 left-0 z-30 mt-1 max-h-64 overflow-auto rounded-lg border border-line bg-raised p-1 shadow-elev-2">
-          {filtered.map((o, i) => (
-            <div
-              key={o.id}
-              id={`${listId}-${o.id}`}
-              role="option"
-              aria-selected={!onCreateRow && i === active}
-              data-active={!onCreateRow && i === active}
-
-              className="kbar-row cursor-pointer rounded-md px-2.5 py-1.5"
-              onMouseEnter={() => {
-                setActive(i)
-                setOnCreateRow(false)
-              }}
-              onMouseDown={(e) => {
-                e.preventDefault()
-                pick(o)
-              }}
-            >
-              <span className="text-detail">{o.label}</span>
-              {o.sub && <span className="ml-2 text-caption text-muted">{o.sub}</span>}
-            </div>
-          ))}
-          {showCreate && (
-            <div
-              id={`${listId}-create`}
-              role="option"
-              aria-selected={onCreateRow}
-              data-create="true"
-              data-active={onCreateRow}
-              data-testid={testId ? `${testId}-create` : undefined}
-              className="kbar-row mt-1 cursor-pointer rounded-md border-t border-line px-2.5 py-1.5 text-detail font-medium text-amber"
-              onMouseEnter={() => setOnCreateRow(true)}
-              onMouseDown={(e) => {
-                e.preventDefault()
-                onCreate(text.trim())
-                setOpen(false)
-                setOnCreateRow(false)
-                setText(selected?.label ?? '')
-              }}
-            >
-              {simple ? t('simple.picker.create', { name: text.trim() }) : <>Create “{text.trim()}”</>}
-            </div>
-          )}
-          {showCreate && filtered.length === 0 && !onCreateRow && (simple || enterMissed) && (
-            <div className="px-3 pb-1.5 text-caption text-muted" data-testid={testId ? `${testId}-nomatch` : undefined}>
-              {simple ? t('simple.picker.noMatch', { name: text.trim() }) : 'No match — ↓ to create'}
-            </div>
-          )}
-        </div>
-      )}
+      {showList && (viewportList ? createPortal(list, document.body) : list)}
     </div>
   )
 }
@@ -405,12 +443,14 @@ export function ItemPicker({
   onPick,
   onCreateRequest,
   className,
+  viewportList,
   testId = 'picker-item'
 }: {
   value: number | null
   onPick: (id: number | null) => void
   onCreateRequest?: (name: string) => void
   className?: string
+  viewportList?: boolean
   testId?: string
 }): React.JSX.Element {
   const items = useStockItems()
@@ -454,6 +494,7 @@ export function ItemPicker({
       className={className}
       onScan={onScan}
       testId={testId}
+      viewportList={viewportList}
     />
   )
 }

@@ -12,7 +12,7 @@ import {
   costPreview, getManufactureDetails, manufactureRegister, saveManufacture, suggestedSaleRate, LOSS_NEEDS_CONFIRMATION
 } from './manufacture'
 import { itemMovements, stockSummary, stockValue } from './stockAnalysis'
-import { trialBalance } from './reports'
+import { profitAndLoss, trialBalance } from './reports'
 import { getFeatures, setFeatures } from './config'
 import { savePriceLevel, saveRate } from './priceLevels'
 
@@ -275,8 +275,8 @@ describe('pricing, register and movements', () => {
   it('costPreview prices rows as of the date; an edit leaves its own lines out', () => {
     const p = costPreview(db, { date: '2025-06-10', finishedItemId: chair, lines: [{ itemId: steel, qtyMilli: 4000 }, { itemId: paint, qtyMilli: 0 }] })
     expect(p.lines).toEqual([
-      { itemId: steel, qtyMilli: 4000, costPaise: 60000, unitCostPaise: 15000, onHandQtyMilli: 10000 },
-      { itemId: paint, qtyMilli: 0, costPaise: 0, unitCostPaise: 40000, onHandQtyMilli: 2000 }
+      { itemId: steel, qtyMilli: 4000, costPaise: 60000, unitCostPaise: 15000, purchaseRatePaise: null, onHandQtyMilli: 10000 },
+      { itemId: paint, qtyMilli: 0, costPaise: 0, unitCostPaise: 40000, purchaseRatePaise: 40000, onHandQtyMilli: 2000 }
     ])
     expect(p.totalPaise).toBe(60000)
     // Before the paint purchase there is no paint cost.
@@ -291,12 +291,40 @@ describe('pricing, register and movements', () => {
     const level = savePriceLevel(db, { name: 'Retail' })
     saveRate(db, { priceLevelId: level.id, stockItemId: table, rate: 123400, effectiveFrom: '2025-04-01' })
     expect(suggestedSaleRate(db, table, '2025-06-10')).toEqual({ ratePaise: 123400, source: 'priceList' })
-    purchase('2025-06-02', table, 5000, 100000)
     sale('2025-06-03', table, 1000, 150000)
     sale('2025-06-04', table, 2000, 240000)
     expect(suggestedSaleRate(db, table, '2025-06-10')).toEqual({ ratePaise: 130000, source: 'sales' })
     // Last FY's sales don't count.
     expect(suggestedSaleRate(db, table, '2026-04-10')).toEqual({ ratePaise: 123400, source: 'priceList' })
+  })
+
+  it('prefers quantity-weighted purchases across years and excludes future and binned purchases', () => {
+    purchase('2025-06-02', table, 2000, 200000)
+    purchase('2026-04-03', table, 3000, 450000)
+    purchase('2026-04-11', table, 1000, 250000)
+    const removed = purchase('2026-04-05', table, 1000, 200000)
+    deleteVoucher(db, removed)
+    const preview = costPreview(db, { date: '2026-04-10', finishedItemId: table, lines: [{ itemId: table, qtyMilli: 0 }] })
+    expect(preview.saleRate).toEqual({ source: 'purchases', ratePaise: 130000 })
+    expect(preview.lines[0]?.purchaseRatePaise).toBe(130000)
+  })
+
+  it('transfers previously booked salary into the batch without creating another payable', () => {
+    const salaries = ledger('Production Salaries', 'Indirect Expenses')
+    saveVoucher(db, {
+      ...blank, voucherTypeId: typeId('payment'), date: '2025-06-06',
+      lines: [{ ledgerId: salaries, drCr: 'dr', amount: 50000 }, { ledgerId: cash, drCr: 'cr', amount: 50000 }]
+    })
+    const saved = saveManufacture(db, chairs({ labourCreditLedgerId: salaries }))
+    expect(getVoucher(db, saved.id)?.lines.map((line) => [line.ledgerId, line.drCr, line.amount])).toEqual([
+      [ledgerId('Labour Charges'), 'dr', 30000], [salaries, 'cr', 30000]
+    ])
+    const pnl = profitAndLoss(db, '2025-06-01', '2025-06-10')
+    expect(pnl.indirectExpenses.find((node) => node.name === 'Indirect Expenses')?.children).toContainEqual(
+      expect.objectContaining({ name: 'Production Salaries', amount: 20000 })
+    )
+    expect(pnl.closingStock).toBe(260000)
+    expect(ledgerId('Wages Payable')).toBeUndefined()
   })
 
   it('manufacture register lists live manufactures with production cost, sale value and profit', () => {

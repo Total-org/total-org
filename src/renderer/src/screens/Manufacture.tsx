@@ -268,18 +268,16 @@ export function ManufactureForm({
   // Only figures for exactly these rows count (placeholder data from the last keystroke doesn't).
   const fresh = !preview.isPlaceholderData && preview.data ? preview.data : null
   const priced = useMemo(() => {
-    const out = new Map<number, { costPaise: number; unitCostPaise: number; onHandQtyMilli: number }>()
-    const src = fresh ?? preview.data
-    for (const l of src?.lines ?? []) out.set(l.itemId, l)
-    return out
-  }, [fresh, preview.data])
+    const selected = rows.filter((row) => row.itemId != null)
+    return new Map((fresh?.lines ?? []).map((line, i) => [selected[i]?.key, line]))
+  }, [fresh, rows])
   const materialPaise = fresh ? fresh.totalPaise : previewLines.length === 0 ? 0 : undefined
 
-  // Average price prefill: the finished item's average selling rate (FY sales → price list).
+  // Prefill the price from the selected item's purchase history, with a fallback for made goods.
   useEffect(() => {
     if (saleRateTouched.current || !fresh || finishedItemId == null) return
     const suggested = fresh.saleRate.ratePaise
-    if (suggested != null && suggested !== saleRate) {
+    if (suggested !== saleRate) {
       setSaleRate(suggested)
       setSaleRateRev((n) => n + 1)
     }
@@ -618,16 +616,15 @@ export function ManufactureForm({
                     value={finishedItemId}
                     onPick={(id) => {
                       if (id !== finishedItemId) {
-                        saleRateTouched.current = isEdit
-                        if (!isEdit) {
-                          setSaleRate(null)
-                          setSaleRateRev((n) => n + 1)
-                          setPickedVersion(undefined)
-                        }
+                        saleRateTouched.current = false
+                        setSaleRate(null)
+                        setSaleRateRev((n) => n + 1)
+                        if (!isEdit) setPickedVersion(undefined)
                       }
                       setFinishedItemId(id)
                     }}
                     testId="picker-manufacture-item"
+                    viewportList
                   />
                 </td>
                 <td className="r">
@@ -666,11 +663,13 @@ export function ManufactureForm({
           </table>
           {finishedItemId != null && fresh && !saleRateTouched.current && (
             <p className="mt-2 text-hint text-muted" data-testid="manufacture-sale-rate-source">
-              {fresh.saleRate.source === 'sales'
-                ? 'Average price: your average selling rate this year'
+              {fresh.saleRate.source === 'purchases'
+                ? 'Average price paid on purchases through the voucher date'
+                : fresh.saleRate.source === 'sales'
+                  ? 'Average price: your average selling rate this year'
                 : fresh.saleRate.source === 'priceList'
                   ? 'Average price: from the price list'
-                  : 'No sales or price list for this item yet — enter the price'}
+                  : 'No purchase history, sales or price list for this item — enter the price'}
             </p>
           )}
           {finishedItemId != null && versions.length > 0 && (
@@ -771,13 +770,14 @@ export function ManufactureForm({
                 <th>Raw Material</th>
                 <th className="r w-28">Quantity</th>
                 {jobWork && <th className="r w-24">Loss</th>}
-                <th className="r w-28 whitespace-nowrap">Average cost</th>
+                <th className="r w-32">Average purchase price</th>
+                <th className="r w-28 whitespace-nowrap">Stock cost</th>
                 <th className="r w-28">Amount</th>
               </tr>
             </thead>
             <tbody data-testid="rows-manufacture-raw">
               {rows.map((r, i) => {
-                const p = r.itemId != null ? priced.get(r.itemId) : undefined
+                const p = priced.get(r.key)
                 const rowQty = parseQtyMilli(r.qtyText)
                 const issue = issueByRow.get(i)
                 return (
@@ -815,6 +815,9 @@ export function ManufactureForm({
                         />
                       </td>
                     )}
+                    <td className="r num text-body-sm text-muted" data-testid={`manufacture-raw-purchase-price-${i}`}>
+                      {p?.purchaseRatePaise == null ? '–' : formatPaise(p.purchaseRatePaise)}
+                    </td>
                     <td className="r num text-body-sm text-muted" data-testid={`manufacture-raw-cost-${i}`}>
                       {p ? formatPaise(p.unitCostPaise) : '–'}
                     </td>
@@ -918,22 +921,22 @@ export function ManufactureForm({
                 </span>
               </Field>
               <Checkbox
-                label={jobWork ? 'Job charges already booked' : 'Labour already booked'}
+                label={jobWork ? 'Job charges already booked' : 'Add labour to stock only'}
                 hint={
                   labourPosted
                     ? jobWork
                       ? `Off: this voucher posts Dr Job Work Charges / Cr ${jobWorkerParty ?? 'the job worker'}.`
-                      : 'Off: this voucher posts Dr Labour Charges / Cr the account below.'
+                      : 'Off: include labour in the product cost and post it against the account below.'
                     : jobWork
                       ? 'On: e.g. booked on the job worker’s bill — added to the stock value only.'
-                      : 'On: labour is added to the stock value only — no ledger entry here.'
+                      : 'On: include labour in the product cost without posting a ledger entry.'
                 }
                 checked={!labourPosted}
                 onChange={(v) => setLabourPosted(!v)}
                 testId="input-manufacture-labour-booked"
               />
               {labourPosted && !jobWork && (
-                <Field label="Credit labour to">
+                <Field label="Credit labour to" hint="Choose the wages or salary expense ledger to transfer labour already recorded there into production cost. Leave blank for Wages Payable.">
                   <LedgerPicker value={creditId} onPick={setCreditId} placeholder="Wages Payable (default)" testId="picker-manufacture-labour-credit" />
                 </Field>
               )}

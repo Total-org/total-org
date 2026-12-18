@@ -3,6 +3,7 @@ import { gstRegistrationOf } from '@shared/gst/registration'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { computeInvoice, emptyInvoiceState, type InvoiceContext } from '@shared/voucherEdit'
 import { supplyTypeFor } from '@shared/gst/calc'
+import { nameSearchTerms } from '@shared/search'
 import { formatPaise, parseRupees, roundPaise } from '@shared/money'
 import { toDisplayDate } from '@shared/dates'
 import { PAYMENT_MODES, PAYMENT_MODE_LABELS, type CounterConfig, type PaymentMode } from '@shared/pricingSchemas'
@@ -209,7 +210,8 @@ export function CounterBillingScreen(): React.JSX.Element {
   const suggestions = useMemo(() => {
     if (!query) return []
     const exact = byBarcode.get(query)
-    const hits = items.filter((i) => i.name.toLowerCase().includes(query) || (i.barcode ?? '').toLowerCase().includes(query))
+    const matchesName = nameSearchTerms(query)
+    const hits = items.filter((i) => matchesName(i.name) || (i.barcode ?? '').toLowerCase().includes(query))
     if (exact) return [exact, ...hits.filter((i) => i.id !== exact.id)].slice(0, 8)
     return hits.slice(0, 8)
   }, [query, items, byBarcode])

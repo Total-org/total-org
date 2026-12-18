@@ -61,13 +61,13 @@ beforeEach(() => {
         const q = payload as { lines: { itemId: number; qtyMilli: number }[]; finishedItemId?: number | null }
         const lines = q.lines.map((l) => ({
           itemId: l.itemId, qtyMilli: l.qtyMilli, costPaise: Math.round((l.qtyMilli * (UNIT_COST[l.itemId] ?? 0)) / 1000),
-          unitCostPaise: UNIT_COST[l.itemId] ?? 0, onHandQtyMilli: 10000
+          unitCostPaise: UNIT_COST[l.itemId] ?? 0, purchaseRatePaise: l.itemId === STEEL ? 12500 : null, onHandQtyMilli: 10000
         }))
         return {
           ok: true,
           data: {
             lines, totalPaise: lines.reduce((s, l) => s + l.costPaise, 0),
-            saleRate: q.finishedItemId ? { ratePaise: saleRate, source: saleRate == null ? null : 'sales' } : { ratePaise: null, source: null }
+            saleRate: q.finishedItemId ? { ratePaise: saleRate, source: saleRate == null ? null : 'purchases' } : { ratePaise: null, source: null }
           }
         }
       }
@@ -155,11 +155,13 @@ describe('Manufacture screen', () => {
     renderScreen()
     await pick('picker-manufacture-item', 'Chair')
     type('input-manufacture-qty', '2')
-    // Average price prefilled from the server's suggested selling rate (₹1,000).
+    // Average price prefilled from the server's purchase history (₹1,000).
     await waitFor(() => expect((screen.getByTestId('input-manufacture-sale-rate') as HTMLInputElement).value).toBe('1,000.00'))
+    expect(text('manufacture-sale-rate-source')).toContain('price paid on purchases')
     await waitFor(() => expect(text('manufacture-left-total')).toContain('2,000.00'))
 
     await pick('picker-manufacture-raw-0', 'Steel')
+    await waitFor(() => expect(text('manufacture-raw-purchase-price-0')).toBe('125.00'))
     type('input-manufacture-raw-qty-0', '4')
     await waitFor(() => expect(text('manufacture-raw-amount-0')).toContain('600.00'))
     expect(text('manufacture-raw-cost-0')).toBe('150.00')

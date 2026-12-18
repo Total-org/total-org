@@ -169,7 +169,7 @@ export const SCREENS: ScreenDef[] = [
     navSection: 'top',
     card: { sub: 'Ledgers, items, groups', key: 'M' },
     invalidates: [
-      'ledgers', 'groups', 'chartOfAccounts', 'stockItems', 'units', 'voucherTypes', 'currencies', 'bom',
+      'ledgers', 'groups', 'chartOfAccounts', 'trialBalance', 'stockItems', 'units', 'voucherTypes', 'currencies', 'bom',
       'godowns', 'stockGroups', 'tradeDocTypes',
       // WP 2.6 pricing tabs
       'pricingGrid', 'priceLevels', 'priceRates', 'partyRates', 'discountSchemes'

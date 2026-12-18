@@ -584,9 +584,9 @@ export interface ManufactureRecord {
 
 /** manufacture:costPreview (mirrors services/manufacture.ts CostPreview). */
 export interface ManufactureCostPreview {
-  lines: { itemId: number; qtyMilli: number; costPaise: number; unitCostPaise: number; onHandQtyMilli: number }[]
+  lines: { itemId: number; qtyMilli: number; costPaise: number; unitCostPaise: number; purchaseRatePaise: number | null; onHandQtyMilli: number }[]
   totalPaise: number
-  saleRate: { ratePaise: number | null; source: 'sales' | 'priceList' | null }
+  saleRate: { ratePaise: number | null; source: 'purchases' | 'sales' | 'priceList' | null }
 }
 
 /** manufacture:register (mirrors services/manufacture.ts ManufactureRegisterRow): engine cost
